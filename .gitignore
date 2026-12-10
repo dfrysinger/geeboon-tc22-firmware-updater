@@ -1,0 +1,11 @@
+__pycache__/
+.venv/
+.opencode/
+.DS_Store
+*.bin
+*.gbn
+*.img
+*.pcap
+*.pcapng
+*.zip
+/preview.png
