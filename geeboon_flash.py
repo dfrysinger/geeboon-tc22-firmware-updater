@@ -7,13 +7,14 @@ import os
 import plistlib
 import re
 import stat
+import struct
 import subprocess
 from pathlib import Path
 
 from geeboon_layout import BOOT, BIN_METADATA, CLEAN_FAT, GBN_METADATA
 from geeboon_replay_image import (
-    FIRMWARE_SIZE, IMAGE_SIZE, REFERENCE_SHA256, SECTOR, SEQUENCE,
-    plan_from_metadata, read_regular,
+    CHUNK_SIZE, FIRMWARE_SIZE, IMAGE_SIZE, REFERENCE_SHA256, SECTOR, SEQUENCE,
+    plan_from_metadata, read_regular, set_fat12_entry,
 )
 from geeboon_theme import HEADER_SIZE, parse_base
 
@@ -95,16 +96,42 @@ def snapshot(fd):
     return data
 
 
+THEME_ENTRY = b"BLACK-~1GBN"  # directory entry name in the captured Windows theme transfer
+THEME_LBA = 52
+THEME_CLUSTER = 6
+THEME_CLUSTER_LIMIT = 57  # first cluster past the end of the 512 KiB media
+
+
 def theme_plan(package):
-    if len(package) != FIRMWARE_SIZE + HEADER_SIZE:
-        raise ValueError("theme size differs from the verified 1.31 package size")
-    data_writes = SEQUENCE[4:10] + ((244, 20480),)
-    padded = package.ljust(sum(length for _, length in data_writes), b"\0")
-    data = [
-        (lba, padded[(lba - 52) * SECTOR:(lba - 52) * SECTOR + length])
-        for lba, length in data_writes
-    ]
-    return GBN_METADATA[:4] + data + GBN_METADATA[-2:]
+    """The captured, hardware-tested Windows theme transfer, sized for this package.
+
+    Only the directory entry's file size and the end of the FAT chain depend on
+    the package size; every other metadata byte is replayed as captured. For a
+    1.31-sized theme this reproduces the capture byte for byte.
+    """
+    clusters = -(-len(package) // (4 * SECTOR))
+    if not package or THEME_CLUSTER + clusters > THEME_CLUSTER_LIMIT:
+        raise ValueError(f"theme is {len(package):,} bytes; the station accepts at most "
+                         f"{(THEME_CLUSTER_LIMIT - THEME_CLUSTER) * 4 * SECTOR:,}")
+    last = THEME_CLUSTER + clusters - 1
+
+    def sized(lba, data):
+        data = bytearray(data)
+        if lba == 28:
+            offset = next(i for i in range(0, len(data), 32) if data[i:i + 11] == THEME_ENTRY)
+            if struct.unpack_from("<I", data, offset + 28)[0]:  # Windows' first write leaves size 0
+                struct.pack_into("<I", data, offset + 28, len(package))
+        else:
+            for cluster in range(THEME_CLUSTER, THEME_CLUSTER_LIMIT):
+                value = 0 if cluster > last else 0xFFF if cluster == last else cluster + 1
+                set_fat12_entry(data, cluster, value)
+        return lba, bytes(data)
+
+    padded = package.ljust(-(-len(package) // SECTOR) * SECTOR, b"\0")
+    data = [(THEME_LBA + offset // SECTOR, padded[offset:offset + CHUNK_SIZE])
+            for offset in range(0, len(padded), CHUNK_SIZE)]
+    return ([sized(lba, d) for lba, d in GBN_METADATA[:4]] + data
+            + [sized(lba, d) for lba, d in GBN_METADATA[-2:]])
 
 
 def prepare(image, package=None, theme=False, *, alternate_layout=False):
@@ -155,7 +182,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--read-media", action="store_true", help="read and validate disk without writing")
     parser.add_argument("--write", action="store_true", help="send the validated package to the station")
-    parser.add_argument("--installed-version", help="station's About → AppVER; required when selecting a package")
+    parser.add_argument("--installed-version", help="station's About → AppVER; required for a stock .bin")
     parser.add_argument("--allow-downgrade", action="store_true", help="allow verified stock 1.28 from AppVER 1.31")
     parser.add_argument("package", type=Path, nargs="?")
     args = parser.parse_args()
@@ -166,15 +193,23 @@ def main():
         theme = False
         alternate_layout = False
         if args.package is not None:
-            if args.installed_version not in ("1.28", "1.31"):
-                raise ValueError("supply the station's AppVER (1.28 or 1.31) with --installed-version")
             package = read_regular(args.package)
             suffix = args.package.suffix.lower()
             theme = suffix == ".gbn"
             if theme:
-                _, version = parse_base(package, suffix)
-                if version != "1.31" or args.installed_version != version:
-                    raise ValueError("live themes require a validated 1.31 GBN and --installed-version 1.31")
+                # A theme package carries a whole firmware image, which the station's
+                # updater installs whatever it ran before; only the model matters.
+                base, version = parse_base(package, suffix, require_known=False)
+                if version is None:
+                    try:
+                        from geeboon_preview import verify_layout
+                    except ImportError as error:
+                        raise ValueError("unlisted firmware needs the preview dependencies to verify") from error
+                    verify_layout(base)  # proves it is TC22/HC24 firmware; raises otherwise
+                    version = "unlisted build, verified"
+                print(f"Theme package embeds TC22/HC24 firmware {version}", flush=True)
+            elif args.installed_version not in ("1.28", "1.31"):
+                raise ValueError("supply the station's AppVER (1.28 or 1.31) with --installed-version")
             elif suffix != ".bin":
                 raise ValueError("package must be a verified .bin or .gbn")
             elif digest(package) == STOCK_128_SHA256:

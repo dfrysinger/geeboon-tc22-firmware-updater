@@ -9,3 +9,5 @@ __pycache__/
 *.pcapng
 *.zip
 /preview.png
+/preview.html
+.venv

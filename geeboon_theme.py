@@ -19,6 +19,13 @@ MAGIC = (0x20003F04, 0x08023F04)
 VERSION = 10020
 MASK = 0xFFFFFFFF
 BASES = {
+    # Stock builds whose theme colours and background were confirmed at the
+    # offsets above by rendering a modified theme through the firmware itself.
+    "3e957808371f666c465413c5e3ed17862ddfcb330262019f073cd23c4009ce47": "1.22",
+    "159a82bc767ea13ef7dd328d6d338dc810f321b3eca8ca707e0e48cb5bb8e830": "1.23",
+    "ab2e3948276a7a247135343efe32352ab9e3513ace807d5dc0c654222796e6cf": "1.25 (build 20250337)",
+    "97137801860041eb95ca670252613c37940cf4d5396eb707fbbc1d8f1dbb05b4": "1.25",
+    "984020208b0acaed92dcbe50e7a937f5330a5701cccf1f7e73350d1e85ddc673": "1.27",
     "bce87d0a3d5fc4a1ecd023c56072605d4ee0d14635ae73475eb1ddf8ca7aaec8": "1.28",
     "5848e818e9153ef03bad48500d5bd7799335f5b42284397f33fb0b1720ea47e4": "1.31",
 }
@@ -48,7 +55,9 @@ def load_base(path):
     return parse_base(path.read_bytes(), path.suffix.lower())
 
 
-def parse_base(payload, suffix):
+def parse_base(payload, suffix, require_known=True):
+    """Return (payload, version). With require_known=False, an unlisted build
+    returns version None instead of raising, so a caller can verify it another way."""
     if suffix == ".gbn":
         if len(payload) < HEADER_SIZE:
             raise ValueError("truncated GBN header")
@@ -65,8 +74,10 @@ def parse_base(payload, suffix):
     unchanged = payload[:COLOR_OFFSET] + payload[COLOR_OFFSET + 10:IMAGE_OFFSET]
     unchanged += payload[IMAGE_END:]
     version = BASES.get(hashlib.sha256(unchanged).hexdigest())
-    if len(payload) < IMAGE_END or version is None:
-        raise ValueError("unrecognized base; use a supported TC22/HC24 1.28 or 1.31 image")
+    if len(payload) < IMAGE_END:
+        raise ValueError("base is too small to hold a theme")
+    if version is None and require_known:
+        raise ValueError("unrecognized base; use a stock TC22/HC24 image from 1.22 to 1.31")
     return bytearray(payload), version
 
 
@@ -97,10 +108,21 @@ def encode_image(path):
     with image_module().open(path) as image:
         if image.size != SIZE:
             raise ValueError("background must be exactly 320 × 240 pixels")
-        return b"".join(
-            struct.pack(">H", rgb565(*pixel))
-            for pixel in struct.iter_unpack("BBB", image.convert("RGB").tobytes())
-        )
+        return encode_pixels(image)
+
+
+def encode_pixels(image):
+    return b"".join(
+        struct.pack(">H", rgb565(*pixel))
+        for pixel in struct.iter_unpack("BBB", image.convert("RGB").tobytes())
+    )
+
+
+def make_gbn(payload):
+    header = HEADER.pack(*MAGIC, checksum(payload), VERSION, len(payload), MASK)
+    # The Windows editor fills the rest of the header with random bytes.
+    padding = secrets.token_bytes(HEADER_SIZE - len(header)).replace(b"\xff", b"\x00")
+    return header + padding + payload
 
 
 def inspect(payload, version, output):
@@ -144,11 +166,8 @@ def main():
             value = getattr(args, name)
             if value is not None:
                 struct.pack_into("<H", payload, COLOR_OFFSET + index * 2, value)
-        header = HEADER.pack(*MAGIC, checksum(payload), VERSION, len(payload), MASK)
-        # The Windows editor fills the rest of the header with random bytes.
-        padding = secrets.token_bytes(HEADER_SIZE - len(header)).replace(b"\xff", b"\x00")
         with args.output.open("xb") as output:
-            output.write(header + padding + payload)
+            output.write(make_gbn(payload))
         print(f"Wrote {args.output} (TC22/HC24 firmware {version})")
     except (OSError, ValueError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")

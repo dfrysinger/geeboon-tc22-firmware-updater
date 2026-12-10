@@ -102,6 +102,57 @@ class DeviceTests(unittest.TestCase):
                 writer.assert_called_once()
                 self.assertEqual(writer.call_args.args[2][4][0], start)
 
+    def test_theme_plan_replays_the_captured_transfer_at_131_size(self):
+        package = bytes(range(256)) * ((replay.FIRMWARE_SIZE + 2048) // 256)
+        data_writes = replay.SEQUENCE[4:10] + ((244, 20480),)
+        padded = package.ljust(sum(length for _, length in data_writes), b"\0")
+        captured = (layout.GBN_METADATA[:4]
+                    + [(lba, padded[(lba - 52) * replay.SECTOR:(lba - 52) * replay.SECTOR + length])
+                       for lba, length in data_writes]
+                    + layout.GBN_METADATA[-2:])
+        self.assertEqual(flash.theme_plan(package), [(lba, bytes(data)) for lba, data in captured])
+
+    def test_theme_plan_resizes_for_smaller_builds(self):
+        package = bytes(371200)  # a theme built on a 369,152-byte firmware
+        plan = flash.theme_plan(package)
+        self.assertEqual([lba for lba, _ in plan][4:-2], [52, 84, 116, 148, 180, 212])
+        fat = plan[2][1]
+        chain = [replay.fat12_entry(fat, cluster) for cluster in range(6, 57)]
+        self.assertEqual(chain[:45], list(range(7, 52)))
+        self.assertEqual(chain[45], 0xFFF)
+        self.assertEqual(set(chain[46:]), {0})
+        entry = next(i for i in range(0, 4096, 32) if plan[1][1][i:i + 11] == flash.THEME_ENTRY)
+        self.assertEqual(struct.unpack_from("<I", plan[1][1], entry + 28)[0], len(package))
+        with self.assertRaisesRegex(ValueError, "at most 417,792"):
+            flash.theme_plan(bytes(417793))
+
+    def test_theme_cli_needs_no_appver_only_a_recognized_model(self):
+        image = clean_image()
+        for version, ok in (("1.22", True), (None, False)):
+            argv = ["geeboon_flash.py", "--write", "theme.gbn"]
+            with (
+                self.subTest(version=version),
+                patch.object(sys, "argv", argv),
+                patch.object(flash, "read_regular", return_value=bytes(371200)),
+                patch.object(flash, "parse_base", return_value=(bytes(369152), version)),
+                patch("geeboon_preview.verify_layout", side_effect=ValueError("found 0 candidates")),
+                patch.object(flash, "identify", return_value=(("disk9", 1), {})),
+                patch.object(flash, "check_mounted"),
+                patch.object(flash, "open_media", return_value=123),
+                patch.object(flash, "snapshot", return_value=image),
+                patch.object(flash.os, "close"),
+                patch.object(flash, "flash") as writer,
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                if ok:
+                    flash.main()
+                    self.assertEqual(writer.call_args.args[2][4][0], 52)
+                else:
+                    with self.assertRaises(SystemExit):
+                        flash.main()
+                    writer.assert_not_called()
+
     def test_media_replacement_stops_before_opening(self):
         with (
             patch.object(flash, "command"),
@@ -128,6 +179,68 @@ class DeviceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "short write 1"):
                 flash.flash(identity, image, plan)
             writer.assert_called_once()
+
+
+def make_zip(files):
+    import zipfile
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+class DropTests(unittest.TestCase):
+    """The editor accepts Geeboon's download zip as well as the bare firmware."""
+
+    def setUp(self):
+        global editor
+        try:
+            import geeboon_editor as editor
+        except ImportError as error:  # unicorn missing on this interpreter
+            self.skipTest(str(error))
+
+    def test_a_bare_file_passes_through(self):
+        self.assertEqual(editor.unpack_firmware(b"\x00" * 16, "a.bin"), (b"\x00" * 16, "a.bin"))
+
+    def test_the_download_zip_yields_its_bin(self):
+        firmware = b"\x01" * 4096
+        data = make_zip({
+            "HC24_TC22_1.31.txt": b"release notes",
+            "__MACOSX/._HC24_TC22_1.31RELEASE_MAINLANG.bin": b"resource fork",
+            "HC24_TC22_1.31RELEASE_MAINLANG.bin": firmware,
+        })
+        self.assertEqual(
+            editor.unpack_firmware(data, "HC24_TC22_1.31.zip"),
+            (firmware, "HC24_TC22_1.31RELEASE_MAINLANG.bin"),
+        )
+
+    def test_a_zip_without_firmware_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "no TC22/HC24 firmware inside"):
+            editor.unpack_firmware(make_zip({"notes.txt": b"hi"}), "x.zip")
+
+    def test_a_zip_with_two_firmware_files_keeps_the_one_that_loads(self):
+        data = make_zip({"good.bin": b"good", "junk.bin": b"junk"})
+
+        def fake_load(content, name):
+            if content != b"good":
+                raise ValueError("not firmware")
+            return content, "1.31"
+
+        with patch.object(editor, "load_package", fake_load):
+            self.assertEqual(editor.unpack_firmware(data, "x.zip"), (b"good", "good.bin"))
+            with self.assertRaisesRegex(ValueError, "more than one firmware"):
+                editor.unpack_firmware(make_zip({"a.bin": b"good", "b.gbn": b"good"}), "x.zip")
+
+    def test_oversized_members_are_skipped(self):
+        data = make_zip({"huge.bin": b"\x00" * (editor.MAX_FIRMWARE + 1)})
+        with self.assertRaisesRegex(ValueError, "no TC22/HC24 firmware inside"):
+            editor.unpack_firmware(data, "x.zip")
+
+    def test_a_broken_zip_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "not a readable zip"):
+            editor.unpack_firmware(b"PK\x03\x04garbage", "x.zip")
 
 
 if __name__ == "__main__":

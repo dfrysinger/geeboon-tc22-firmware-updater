@@ -1,6 +1,6 @@
 # Geeboon TC22 Firmware Updater and Theme Customizer
 
-Build custom Geeboon `.gbn` themes and update a TC22 directly from macOS. Themes can change the 320 × 240 background and the work, sleep, shutdown, information, and warning text colors.
+Build custom Geeboon `.gbn` themes and update a TC22 directly from macOS. Themes can change the 320 × 240 background and the work, sleep, shutdown, and information text colors. (The theme file has a fifth "warning" color slot, but no known firmware draws with it.)
 
 | Tool | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -10,9 +10,28 @@ Build custom Geeboon `.gbn` themes and update a TC22 directly from macOS. Themes
 
 The Windows File Explorer transfer was also verified on the same station, using a stock `.bin` and a custom `.gbn`. The TC22/HC24 firmware family is recognized by the theme tool, but hardware testing was on a **TC22 only**.
 
+## Quick start (macOS)
+
+1. Download stock firmware (see [Requirements](#requirements)). There is no need to unzip it.
+2. Double-click **`Geeboon Theme Editor.command`**. The first run installs its Python packages into `.venv`, then your browser opens to **Drop the firmware here**. If macOS blocks the file, Control-click it and choose **Open**.
+3. Drop the firmware zip as you downloaded it, the `.bin` inside it, or a `.gbn` theme. The editor checks it and opens the customizer, with a live preview drawn by that firmware's own renderer. Customizing is optional.
+4. Plug the station's front USB-C port into the Mac and wait for `USB ON`. **Send to station** lights up once exactly one station is ready. Click it and enter your Mac password in the macOS dialog. **Save file** writes the `.gbn` instead, for Windows or later.
+5. Watch the station's screen; the Mac only delivers the file:
+
+| On the station | Meaning |
+| --- | --- |
+| A counter climbing, such as `BIN 0 → 180` | Installing. Leave it plugged in. |
+| `UPDATA SUCCESS! Please unplug USB` | Installed. Unplug it, then check **About → AppVER** and your theme. |
+| Still `USB ON` after a minute, with no counter | It didn't take the file. Unplug, reconnect, and send again. |
+| Any error message | The install failed. Reconnect and send stock firmware to recover. |
+
+Close the Terminal window to quit the editor. It reopens the last firmware you chose.
+
+**Linux and Windows:** run `python3 geeboon_editor.py` (after `pip install unicorn Pillow`). Opening, customizing, previewing and **Save file** work; tested on Linux (Python 3.12, aarch64). **Send to station** is macOS-only for now, so save the file and copy it onto the station as described in [Transfer from Windows](#transfer-from-windows). Linux transfer is unverified.
+
 ## Requirements
 
-- Python 3.10 or newer. Pillow is needed only when replacing or extracting a background image.
+- Python 3.9 or newer (the one macOS ships works). Pillow is needed only when replacing or extracting a background image; the editor also needs `unicorn`, which the launcher installs.
 - For direct macOS updates: administrator authorization and a data-capable USB cable. A **USB-A–to–USB-C** cable worked on our station when USB-C–to–USB-C cables did not.
 - Stock firmware from the [Geeboon TC22 download page](https://geeboon.com/en/sys-pd/63.html). Extract the `.bin` from its archive. The verified 1.28 and 1.31 files are also listed in the [community firmware archive](https://github.com/pwunkz14/Geeboon-HC24-TC22-TA305-HA310-firmware).
 
@@ -30,6 +49,16 @@ cd geeboon-tc22-firmware-updater
 | TC22/HC24 1.31 | 411,392 | `e60e63c8ac591063883c2eb3dd6ec8de7eee5936072f7dcebc7914a31b1bf18f` |
 | TC22/HC24 1.28 | 369,152 | `d32587afc1933f8d40611ce8b76ea0dbeda20cd246104a4bfae17553427e6b15` |
 
+Older stock builds from the community archive are accepted as **theme and preview bases**. The live updater sends themes built on any of them, but installs only the two stock `.bin` files above directly. Only 1.31-based themes have been installed on hardware so far.
+
+| Older stock firmware | Bytes | SHA-256 of extracted `.bin` |
+| --- | ---: | --- |
+| TC22 1.22 | 369,152 | `4333314ae0782b490f7a1c8accad8e67848e53f93a44b02b922aeeba1018276d` |
+| TC22/HC24 1.23 | 369,152 | `c04d60b386bff6a84c4d4240b37c4832be5d87b7c5f1443f198e3c1c81a3100f` |
+| TC22 1.25 (HC24 build 20250337) | 369,152 | `d98292fce9571bb444a2e3726e06f5ef336c071c6500077b1c242fb8a0ac57d8` |
+| TC22/HC24 1.25 | 369,152 | `4c489f2cfe0481a051f59283252e9c6e71636414adf568603d5d859607e0be4e` |
+| TC22/HC24 1.27 | 369,152 | `f04048bea38b15d8f14f1a62c56694bc2e85a7bdedbec43afc6d2e36bb6259dd` |
+
 Check the download contents rather than relying on the page label: the Geeboon link labeled 1.32 served a 1.31 archive when tested. A TA305/HA310 image is for a different model.
 
 ## Build a theme
@@ -42,13 +71,41 @@ python3 -m venv .venv
 .venv/bin/python geeboon_theme.py build \
   HC24_TC22_1.31RELEASE_MAINLANG.bin my-theme.gbn \
   --image background.png --work 00FFFF --sleep 80FF00 \
-  --shutdown 00FF80 --info C8A2C8 --warning FF8000
+  --shutdown 00FF80 --info C8A2C8
 .venv/bin/python geeboon_theme.py inspect my-theme.gbn --extract preview.png
 ```
 
 On Windows, create the environment with `py -3 -m venv .venv` and use `.\.venv\Scripts\python.exe` in place of `.venv/bin/python`. The image must already be 320 × 240. Color options accept six-digit RGB hex; the station displays the closest RGB565 values. Omitted options preserve the source values. Colors-only editing and inspection without `--extract` can run without Pillow. An existing recognized `.gbn` can also be used as a theme base.
 
-**A `.gbn` contains the entire base firmware.** Use a theme built from the station's installed AppVER. The macOS live theme path verifies an embedded **1.31** base and requires you to supply the observed AppVER. The tool cannot read AppVER from USB.
+**A `.gbn` contains the entire base firmware**, so sending one installs that firmware version along with the theme. The live theme path accepts a theme built on any recognized base. It also accepts an unlisted build if the preview's checks find a TC22/HC24 renderer in it; that check needs `unicorn` and takes up to 20 seconds.
+
+## Preview the firmware UI
+
+The [Quick start](#quick-start-macos) launcher runs the editor. To start it from a terminal instead, optionally with a firmware file:
+
+```sh
+.venv/bin/python -m pip install unicorn Pillow
+.venv/bin/python geeboon_editor.py [HC24_TC22_1.31RELEASE_MAINLANG.bin] [--no-browser]
+```
+
+It serves <http://127.0.0.1:8765/> and opens it. The editor previews the firmware's own rendering of the Work, Sleep, Shutdown, Scalding (1.28 and later), No tool, and Error screens, and updates as you edit:
+
+- **Text colors:** four labeled pickers. The theme's fifth "warning" slot is left at the base value, because no known firmware draws with it.
+- **Photo background:** **Fit** keeps the whole image and pads with black, **Fill** crops from the center without distortion, and **Stretch** resizes directly to 320 × 240. Transparent areas are composited onto black. Large images the browser can open are resized locally first; if the browser cannot open a large photo, try saving it as JPEG or PNG.
+- **Color background:** solid, linear gradient, or radial gradient. Gradients use color stops (click the bar to add one, drag to move, click to recolor or delete), an angle dial for linear, and a shape and center for radial. Gradients are dithered so the display's 16-bit color does not band.
+
+Your firmware choice, settings, photo, and open tab are saved in the browser and restored on refresh; **Reset to defaults** clears the customization. **Save file** exports a `.gbn` using the previewed settings. **Send to station** builds the same `.gbn` and runs `geeboon_flash.py --write` on it as administrator, through the macOS password dialog; nothing reaches the station without that password. The editor checks for the station every two seconds without root and never writes to it otherwise.
+
+This optional tool executes the **firmware's own display renderer** and packages its output in a standalone HTML file. The browser controls switch between Work, Sleep, Shutdown, Scalding (1.28 and later), No tool, and Error (the over-current fault screen). No iron, USB access, or web server is needed.
+
+```sh
+.venv/bin/python -m pip install unicorn Pillow
+.venv/bin/python geeboon_preview.py \
+  HC24_TC22_1.31RELEASE_MAINLANG.bin preview.html \
+  --compare my-theme.gbn --temperature 300 --target 320
+```
+
+Open `preview.html` in a browser. Omit `--compare` to show just one firmware or theme. `--temperature` and `--target` are simulated temperatures in Celsius. The expected layout is drawn by the firmware, but the preview supplies a fixed tool/settings profile and does not emulate clicking the station's physical controls or running its heating logic. The preview finds the renderer's addresses in each build by instruction patterns, each of which must match exactly once, then confirms every input changes the rendered screen. A build that fails any check is refused rather than guessed at.
 
 ## Flash from macOS
 
@@ -71,8 +128,8 @@ On Windows, create the environment with `py -3 -m venv .venv` and use `.\.venv\S
    sudo python3 geeboon_flash.py --write --installed-version 1.31 \
      HC24_TC22_1.31RELEASE_MAINLANG.bin
 
-   # Apply a 1.31-based theme when the station reports AppVER 1.31
-   sudo python3 geeboon_flash.py --write --installed-version 1.31 my-theme.gbn
+   # Apply a theme (it carries its own base firmware; AppVER isn't needed)
+   sudo python3 geeboon_flash.py --write my-theme.gbn
 
    # Explicitly downgrade from 1.31 to the verified stock 1.28 file
    sudo python3 geeboon_flash.py --write --allow-downgrade \

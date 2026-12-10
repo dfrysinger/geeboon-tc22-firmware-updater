@@ -1,0 +1,450 @@
+#!/usr/bin/env python3
+"""Run a local TC22 theme editor that previews the station firmware's own renderer."""
+
+import argparse
+import base64
+import io
+import json
+import math
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import webbrowser
+import zipfile
+from urllib.parse import unquote
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+from geeboon_preview import (
+    STATES, available_states, load_package, locate, png_data, render, supported_package,
+)
+from geeboon_theme import (
+    COLORS, COLOR_OFFSET, IMAGE_END, IMAGE_OFFSET, SIZE, encode_pixels, make_gbn,
+    parse_color, rgb565, rgb888,
+)
+
+MAX_IMAGE = 8 * 1024 * 1024
+MAX_REQUEST = MAX_IMAGE * 4 // 3 + 4096
+MAX_FIRMWARE = 1024 * 1024
+MAX_UPLOAD = 16 * 1024 * 1024  # a downloaded zip can carry notes alongside the firmware
+MODES = ("fit", "fill", "stretch")
+# The fifth palette slot ("warning") is never read by any known build (1.22-1.31): tracing the
+# renderer on every screen and scanning the code found no use. The editor leaves it
+# at the base package's value instead of offering a control that changes nothing.
+EDITABLE_COLORS = ("work", "sleep", "shutdown", "info")
+
+
+def resize_background(data, mode):
+    from PIL import Image, ImageOps
+
+    with Image.open(io.BytesIO(data)) as source:
+        if source.width * source.height > 20_000_000:
+            raise ValueError("use an image with at most 20 million pixels")
+        image = ImageOps.exif_transpose(source).convert("RGBA")
+    opaque = Image.new("RGBA", image.size, "black")
+    opaque.alpha_composite(image)
+    image = opaque.convert("RGB")
+    scale = Image.Resampling.LANCZOS
+    if mode == "fill":
+        return ImageOps.fit(image, SIZE, method=scale)
+    if mode == "stretch":
+        return image.resize(SIZE, scale)
+    ratio = min(SIZE[0] / image.width, SIZE[1] / image.height)
+    fitted = image.resize((max(1, round(image.width * ratio)), max(1, round(image.height * ratio))), scale)
+    canvas = Image.new("RGB", SIZE, "black")
+    canvas.paste(fitted, ((SIZE[0] - fitted.width) // 2, (SIZE[1] - fitted.height) // 2))
+    return canvas
+
+
+FILLS = ("solid", "linear", "radial")
+SHAPES = ("ellipse", "circle")
+MAX_STOPS = 16
+BAYER = (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
+
+
+def number(value, low, high, name):
+    if type(value) not in (int, float) or not low <= value <= high:
+        raise ValueError(f"{name} must be {low}–{high}")
+    return float(value)
+
+
+def stop_color(stops, t):
+    """Interpolate sorted (position, (r, g, b)) stops at t, as CSS does."""
+    if t <= stops[0][0]:
+        return stops[0][1]
+    for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
+        if t <= p1:
+            mix = (t - p0) / (p1 - p0) if p1 > p0 else 1.0
+            return tuple(a + (b - a) * mix for a, b in zip(c0, c1))
+    return stops[-1][1]
+
+
+def gradient_pixels(fill):
+    """Draw a CSS-style gradient as big-endian RGB565, dithered against banding.
+
+    Linear: stops lie along a line through the screen center at `angle`
+    (0° bottom to top, 90° left to right), from 0% to 100% of the line that
+    just reaches the corners — the same geometry as CSS linear-gradient.
+
+    Radial: stops run outward from `center` (percent of width and height), and
+    the 100% stop lands on the farthest corner, like CSS's default extent. Stop
+    positions set the reach, so no separate size is needed. An ellipse keeps the
+    screen's proportions; a circle does not.
+    """
+    width, height = SIZE
+    stops = fill["stops"]
+    if fill["kind"] == "linear":
+        dx = math.sin(math.radians(fill["angle"]))
+        dy = -math.cos(math.radians(fill["angle"]))
+        span = abs(width * dx) + abs(height * dy)
+        cx, cy = width / 2, height / 2
+    else:
+        cx = width * fill["center"][0] / 100
+        cy = height * fill["center"][1] / 100
+        far_x, far_y = max(cx, width - cx), max(cy, height - cy)
+        if fill["shape"] == "circle":
+            rx = ry = math.hypot(far_x, far_y)
+        else:
+            rx, ry = far_x * math.sqrt(2), far_y * math.sqrt(2)
+    out = bytearray()
+    for y in range(height):
+        py = y + 0.5 - cy
+        for x in range(width):
+            px = x + 0.5 - cx
+            if fill["kind"] == "linear":
+                t = (px * dx + py * dy) / span + 0.5
+            else:
+                t = math.hypot(px / rx, py / ry)
+            color = stop_color(stops, t)
+            threshold = (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16
+            channels = [
+                min(255 // step, int(value / step + threshold)) * step
+                for value, step in zip(color, (8, 4, 8))
+            ]
+            out += struct.pack(">H", rgb565(*channels))
+    return bytes(out)
+
+
+def background_fill(fill):
+    if not isinstance(fill, dict) or fill.get("kind") not in FILLS:
+        raise ValueError("unknown background color fill")
+    if fill["kind"] == "solid":
+        color = fill.get("color")
+        if not isinstance(color, str):
+            raise ValueError("supply a background color")
+        return struct.pack(">H", parse_color(color)) * (SIZE[0] * SIZE[1])
+    raw = fill.get("stops")
+    if not isinstance(raw, list) or not 2 <= len(raw) <= MAX_STOPS:
+        raise ValueError(f"a gradient needs 2–{MAX_STOPS} color stops")
+    stops = []
+    for stop in raw:
+        if not isinstance(stop, dict) or not isinstance(stop.get("color"), str):
+            raise ValueError("each color stop needs a color and a position")
+        parse_color(stop["color"])  # validates the hex format
+        position = number(stop.get("position"), 0, 100, "stop position") / 100
+        stops.append((position, tuple(bytes.fromhex(stop["color"].removeprefix("#")))))
+    stops.sort(key=lambda stop: stop[0])
+    clean = {"kind": fill["kind"], "stops": stops}
+    if fill["kind"] == "linear":
+        clean["angle"] = number(fill.get("angle", 180), 0, 360, "gradient angle")
+    else:
+        center = fill.get("center", [50, 50])
+        if not isinstance(center, list) or len(center) != 2:
+            raise ValueError("radial center needs x and y")
+        clean["center"] = [number(value, 0, 100, "radial center") for value in center]
+        if fill.get("shape", "ellipse") not in SHAPES:
+            raise ValueError("radial shape must be ellipse or circle")
+        clean["shape"] = fill.get("shape", "ellipse")
+    return gradient_pixels(clean)
+
+
+def apply_edits(base, edits):
+    if not isinstance(edits, dict):
+        raise ValueError("expected theme settings")
+    colors = edits.get("colors")
+    if not isinstance(colors, dict) or set(colors) != set(EDITABLE_COLORS):
+        raise ValueError(f"supply the {len(EDITABLE_COLORS)} theme text colors")
+    mode = edits.get("mode")
+    if mode not in MODES:
+        raise ValueError("unknown image sizing option")
+    state = edits.get("state")
+    if type(state) is not int or not 0 <= state < len(STATES):
+        raise ValueError("unknown station state")
+    payload = bytearray(base)
+    for index, name in enumerate(COLORS):
+        if name not in EDITABLE_COLORS:
+            continue  # keep the base package's value
+        color = colors[name]
+        if not isinstance(color, str):
+            raise ValueError(f"{name} color must be a hex string")
+        struct.pack_into("<H", payload, COLOR_OFFSET + 2 * index, parse_color(color))
+    encoded = edits.get("image")
+    fill = edits.get("backgroundFill")
+    if fill is not None:
+        if encoded is not None:
+            raise ValueError("supply a background color or an image, not both")
+        payload[IMAGE_OFFSET:IMAGE_END] = background_fill(fill)
+    elif encoded is not None:
+        if not isinstance(encoded, str):
+            raise ValueError("invalid image upload")
+        data = base64.b64decode(encoded, validate=True)
+        if len(data) > MAX_IMAGE:
+            raise ValueError("use an image smaller than 8 MiB")
+        payload[IMAGE_OFFSET:IMAGE_END] = encode_pixels(resize_background(data, mode))
+    return payload, state
+
+
+def loads(content, name):
+    try:
+        load_package(content, name)
+        return True
+    except Exception:
+        return False
+
+
+def unpack_firmware(data, name):
+    """Return (firmware bytes, file name) from a dropped file.
+
+    Geeboon ships firmware as a zip holding the .bin and a text note, so a zip
+    is opened here and its one firmware file picked out. Anything else is
+    passed through unchanged for load_package to judge."""
+    if not data.startswith(b"PK\x03\x04"):
+        if len(data) > MAX_FIRMWARE:
+            raise ValueError("that file is too large to be TC22/HC24 firmware")
+        return data, name
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+        entries = [
+            entry for entry in archive.infolist()
+            if not entry.is_dir()
+            and not entry.filename.startswith("__MACOSX/")
+            and not Path(entry.filename).name.startswith(".")
+            and Path(entry.filename).suffix.lower() in (".bin", ".gbn")
+        ]
+        found = []
+        for entry in entries:
+            if entry.file_size > MAX_FIRMWARE:
+                continue
+            with archive.open(entry) as member:
+                content = member.read(MAX_FIRMWARE + 1)  # don't trust the size the zip claims
+            if len(content) <= MAX_FIRMWARE:
+                found.append((content, Path(entry.filename).name))
+    except zipfile.BadZipFile:
+        raise ValueError(f"{name} is not a readable zip file") from None
+    if len(found) > 1:  # only then is it worth checking which ones are really firmware
+        found = [(content, inner) for content, inner in found if loads(content, inner)]
+    if len(found) == 1:
+        return found[0]
+    if found:
+        raise ValueError(f"{name} holds more than one firmware file. Unzip it and drop the one you want.")
+    raise ValueError(f"{name} has no TC22/HC24 firmware inside.")
+
+
+class Firmware:
+    """The firmware being customized, and what the preview needs to know about it."""
+
+    def __init__(self, base, version, name):
+        print(f"Checking which screens firmware {version} draws…", flush=True)
+        self.base, self.version, self.name = base, version, name
+        self.layout = locate(base)  # theme edits never move code, so one layout serves every preview
+        self.states = available_states(base, self.layout)
+
+    def settings(self):
+        return {
+            "loaded": True,
+            "name": self.name,
+            "version": self.version,
+            "colors": {
+                name: "#" + bytes(rgb888(color)).hex()
+                for name, color in zip(COLORS, struct.unpack_from("<5H", self.base, COLOR_OFFSET))
+                if name in EDITABLE_COLORS
+            },
+            "states": [STATES[state] for state in self.states],
+            "stateIds": self.states,
+        }
+
+
+# Finding and writing the station uses macOS tools (ioreg, diskutil, raw /dev/rdisk,
+# the administrator dialog). Other systems can still customize and save.
+SEND_UNSUPPORTED = (
+    "Sending from this tool works on macOS for now. Use Save file, then copy the "
+    "file onto the station's GEEBOON-MSD drive (see the README)."
+)
+
+
+def station_status():
+    """Whether exactly one Geeboon station in USB update mode is attached. Never writes."""
+    if sys.platform != "darwin":
+        return {"connected": False, "unsupported": True, "problem": SEND_UNSUPPORTED}
+    import geeboon_flash
+
+    try:
+        _, info = geeboon_flash.identify()
+        geeboon_flash.check_mounted(info)
+    except ValueError as error:
+        if "found 0" in str(error):
+            return {"connected": False}
+        if "found" in str(error):
+            return {"connected": False, "problem": "More than one Geeboon station is connected. Connect only one."}
+        return {"connected": False, "problem": f"The station is connected but not ready: {error}"}
+    except (OSError, subprocess.SubprocessError) as error:
+        return {"connected": False, "problem": f"Could not check for the station: {error}"}
+    return {"connected": True}
+
+
+def send_to_station(package):
+    """Write a theme package to the station via geeboon_flash.py, as administrator.
+
+    macOS shows its own password dialog. Returns a dict describing the outcome.
+    """
+    if sys.platform != "darwin":
+        return {"ok": False, "error": SEND_UNSUPPORTED}
+    flasher = Path(__file__).with_name("geeboon_flash.py")
+    with tempfile.TemporaryDirectory(prefix="geeboon-send-") as directory:
+        path = Path(directory) / "theme.gbn"
+        path.write_bytes(package)
+        script = [
+            "on run argv",
+            'do shell script (quoted form of item 1 of argv) & " -B " & (quoted form of item 2 of argv)'
+            ' & " --write " & (quoted form of item 3 of argv) & " 2>&1"'
+            ' with prompt "Send the customized firmware to the Geeboon station." with administrator privileges',
+            "end run",
+        ]
+        args = ["/usr/bin/osascript"]
+        for line in script:
+            args += ["-e", line]
+        try:
+            result = subprocess.run(args + [sys.executable, str(flasher), str(path)],
+                                    capture_output=True, text=True, timeout=600)
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "error": "Timed out waiting for the password dialog or the station."}
+    output = result.stdout.strip()
+    if result.returncode == 0:
+        return {"ok": True, "output": output}
+    error = result.stderr.strip()
+    if "(-128)" in error:
+        return {"ok": False, "cancelled": True, "error": "Cancelled. Nothing was sent."}
+    # osascript wraps the script's output as "execution error: <output> (<code>)";
+    # the flasher's reason is its last line, after its own name.
+    error = re.sub(r"^\d+:\d+: execution error: ", "", error)
+    error = re.sub(r" \(-?\d+\)$", "", error)
+    error = (error.splitlines() or ["unknown error"])[-1]
+    error = re.sub(r"^geeboon_flash\.py: ", "", error)
+    if "found 0" in error:
+        error = "the station isn't connected. Plug it in and wait for USB ON, then send again."
+    return {"ok": False, "error": error}
+
+
+def serve(firmware, port, open_browser=True):
+    from PIL import Image
+    from unicorn import UcError
+
+    template = Path(__file__).with_suffix(".html").read_bytes()
+    current = {"firmware": firmware}
+
+    class Editor(BaseHTTPRequestHandler):
+        def reply(self, status, content_type, data):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def valid_host(self):
+            return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
+
+        def do_GET(self):
+            if not self.valid_host():
+                self.send_error(403)
+            elif self.path == "/":
+                self.reply(200, "text/html; charset=utf-8", template)
+            elif self.path == "/settings":
+                loaded = current["firmware"]
+                settings = loaded.settings() if loaded else {"loaded": False}
+                self.reply(200, "application/json", json.dumps(settings).encode())
+            elif self.path == "/station":
+                self.reply(200, "application/json", json.dumps(station_status()).encode())
+            else:
+                self.send_error(404)
+
+        def do_POST(self):
+            origin = f"http://127.0.0.1:{self.server.server_port}"
+            if not self.valid_host() or self.headers.get("Origin") not in (None, origin):
+                self.send_error(403)
+                return
+            if self.path not in ("/load", "/preview", "/export", "/send"):
+                self.send_error(404)
+                return
+            expected = "application/octet-stream" if self.path == "/load" else "application/json"
+            if self.headers.get_content_type() != expected:
+                self.send_error(415)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if self.path == "/load":
+                    if not 0 < length <= MAX_UPLOAD:
+                        raise ValueError("that file is empty or too large to be TC22/HC24 firmware")
+                    data, name = unpack_firmware(
+                        self.rfile.read(length), Path(unquote(self.headers.get("X-Filename", ""))).name
+                    )
+                    base, version = load_package(data, name)
+                    current["firmware"] = Firmware(base, version, name)
+                    self.reply(200, "application/json", json.dumps(current["firmware"].settings()).encode())
+                    return
+                loaded = current["firmware"]
+                if loaded is None:
+                    raise ValueError("choose a firmware file first")
+                if not 0 < length <= MAX_REQUEST:
+                    raise ValueError("upload is empty or exceeds 8 MiB")
+                payload, state = apply_edits(loaded.base, json.loads(self.rfile.read(length)))
+                if state not in loaded.states:
+                    raise ValueError("this firmware has no such screen")
+                if self.path == "/export":
+                    self.reply(200, "application/octet-stream", make_gbn(payload))
+                elif self.path == "/send":
+                    result = send_to_station(make_gbn(payload))
+                    self.reply(200, "application/json", json.dumps(result).encode())
+                else:
+                    png = base64.b64decode(png_data(render(payload, state, 300, 320, loaded.layout)))
+                    self.reply(200, "image/png", png)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            except (ValueError, OSError, argparse.ArgumentTypeError, Image.DecompressionBombError, UcError) as error:
+                self.reply(400, "text/plain; charset=utf-8", str(error).encode())
+
+    with HTTPServer(("127.0.0.1", port), Editor) as server:
+        url = f"http://127.0.0.1:{server.server_port}/"
+        print(f"Open {url} — Ctrl+C to stop", flush=True)
+        if open_browser:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("package", type=Path, nargs="?",
+                        help="stock TC22/HC24 BIN or GBN; omit to choose one in the browser")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--no-browser", action="store_true", help="don't open the editor in a browser")
+    args = parser.parse_args()
+    try:
+        firmware = None
+        if args.package:
+            _, base, version = supported_package(args.package)
+            firmware = Firmware(base, version, args.package.name)
+        serve(firmware, args.port, open_browser=not args.no_browser)
+    except ImportError:
+        parser.exit(1, "Install the editor dependencies: python3 -m pip install unicorn Pillow\n")
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"{parser.prog}: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

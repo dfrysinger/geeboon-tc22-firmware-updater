@@ -1,0 +1,1202 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TC22 Firmware Tool</title>
+<style>
+  :root { color-scheme: dark; font: 16px system-ui; background: #11151a; color: #eef3f8; }
+  body { max-width: 940px; margin: auto; padding: 24px; }
+  h1 { margin-bottom: 4px; }
+  p, small { color: #bfccd7; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr); gap: 22px; }
+  section, fieldset { border: 1px solid #495462; border-radius: 10px; padding: 16px; }
+  fieldset { min-width: 0; margin: 0 0 14px; }
+  legend { font-weight: 650; padding: 0 8px; margin-left: -4px; }
+  div.color { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 9px; margin: 7px 0; }
+  div.color small { display: block; }
+  [hidden] { display: none !important; }
+  .image-name { display: block; margin: -2px 0 6px; overflow-wrap: anywhere; }
+  .actions { display: flex; align-items: center; gap: 14px; margin-top: 4px; }
+  /* Buttons: one filled primary action, quiet secondary ones. */
+  .primary { margin: 0; padding: 10px 18px; border: 0; border-radius: 8px; font-weight: 600; letter-spacing: 0.01em;
+             color: #06202a; background: linear-gradient(#b4effc, #8fdff3);
+             box-shadow: 0 1px 0 rgb(255 255 255 / 35%) inset, 0 4px 14px rgb(143 223 243 / 18%);
+             transition: filter 120ms, transform 60ms, box-shadow 120ms; }
+  .primary:hover:not(:disabled) { filter: brightness(1.06); box-shadow: 0 1px 0 rgb(255 255 255 / 35%) inset, 0 6px 18px rgb(143 223 243 / 26%); }
+  .primary:active:not(:disabled) { transform: translateY(1px); }
+  .primary:disabled { color: #7d8a97; background: #1f2832; box-shadow: none; cursor: default; }
+  .primary:focus-visible, .secondary:focus-visible, .quiet:focus-visible { outline: 2px solid #9de8fa; outline-offset: 2px; }
+  .secondary, input[type=file]::file-selector-button {
+    font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 7px; cursor: pointer;
+    color: #eef3f8; background: #1b2530; border: 1px solid #495462; transition: border-color 120ms, background 120ms; }
+  .secondary:hover:not(:disabled), input[type=file]::file-selector-button:hover { border-color: #607081; background: #24303d; }
+  input[type=file] { font-size: 13px; color: #bfccd7; }
+  input[type=file]::file-selector-button { margin-right: 10px; }
+  .danger { color: #ffb4b4; border-color: #5c3a40; background: transparent; }
+  .danger:hover:not(:disabled) { border-color: #ff8a8a; background: rgb(255 138 138 / 10%); }
+  .danger:disabled { opacity: 0.4; cursor: default; }
+  .quiet { margin: 0; background: none; border: 1px solid transparent; color: #93a1ae; font-size: 14px; padding: 8px 6px;
+           border-radius: 7px; transition: color 120ms; }
+  .quiet:disabled { opacity: 0.45; cursor: default; }
+  .quiet:hover:not(:disabled) { color: #eef3f8; text-decoration: underline; text-underline-offset: 3px; }
+  .quiet.confirm { color: #ffb4b4; text-decoration: none; border-color: #5c3a40; padding: 8px 12px; }
+  #reset { margin-left: auto; margin-right: -6px; color: #f08c8c; }
+  #reset:hover { color: #ffb4b4; }
+  .fill-kinds { display: flex; gap: 8px; margin: 10px 0 4px; }
+  .fill-kinds label { display: grid; justify-items: center; gap: 4px; padding: 6px 8px 5px;
+                      border: 1px solid #495462; border-radius: 8px; cursor: pointer; font-size: 13px; color: #bfccd7; }
+  .fill-kinds input { position: absolute; opacity: 0; pointer-events: none; }
+  .fill-kinds label:has(input:checked) { border-color: #9de8fa; color: #eef3f8; background: #1b2530; }
+  .fill-kinds label:has(input:focus-visible) { outline: 2px solid #fff; outline-offset: 2px; }
+  .swatch { width: 40px; height: 30px; border-radius: 4px; }
+  .swatch.solid { background: #3b82f6; }
+  .swatch.linear { background: linear-gradient(180deg, #3b82f6, #0b1220); }
+  .swatch.radial { background: radial-gradient(#3b82f6, #0b1220 75%); }
+  .tabs { display: flex; flex-wrap: wrap; margin-bottom: 10px; border-bottom: 1px solid #495462; }
+  .tabs button { margin: 0 0 -1px; padding: 7px 10px; background: none; color: #bfccd7; font-size: 14px;
+                 border: 1px solid transparent; border-radius: 6px 6px 0 0; }
+  .tabs button[aria-selected="true"] { color: #eef3f8; background: #1b2530;
+                                       border-color: #495462 #495462 #1b2530; }
+  .angle { display: grid; grid-template-columns: auto 1fr 3.2em; align-items: center; gap: 9px; margin: 7px 0; }
+  .angle { grid-template-columns: 5.2em 1fr 4.6em; }
+  .num { display: inline-flex; align-items: center; gap: 3px; justify-self: end; }
+  .num input { width: 3.4em; font: inherit; font-size: 14px; padding: 3px 4px; }
+  .stops-head { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
+  .label-with-info { display: inline-flex; align-items: center; gap: 6px; }
+  .icon { position: relative; display: inline-grid; place-items: center; margin: 0; padding: 0;
+          width: 26px; height: 26px; border-radius: 6px; font-size: 16px; line-height: 1; }
+  .icon.info { width: 17px; height: 17px; border-radius: 50%; font: italic 600 11px Georgia, serif;
+               background: none; color: #bfccd7; border: 1px solid #7d8b99; cursor: help; }
+  .icon.info:hover, .icon.info:focus-visible { color: #eef3f8; border-color: #eef3f8; }
+  /* Instant tooltip on hover or keyboard focus; the native title tooltip is slow. */
+  [data-tip]::after { content: attr(data-tip); position: absolute; z-index: 10; top: calc(100% + 7px); width: max-content;
+                      max-width: 230px; padding: 7px 9px; border-radius: 6px; background: #0b0f13; color: #eef3f8;
+                      border: 1px solid #607081; font: 12.5px/1.4 system-ui; font-style: normal; text-align: left;
+                      white-space: normal; pointer-events: none; opacity: 0; transition: opacity 100ms; }
+  .info[data-tip]::after { left: -8px; }
+  #reverse[data-tip]::after { right: 0; }
+  [data-tip]:hover::after, [data-tip]:focus-visible::after { opacity: 1; }
+  .ramp-wrap { position: relative; margin: 6px 9px 0; padding-bottom: 24px; }
+  .ramp { height: 22px; border-radius: 4px; border: 1px solid #607081; cursor: copy; }
+  /* Stop = small color box with an arrow above it pointing at its spot on the bar. */
+  .markers { position: absolute; left: 0; right: 0; top: 31px; height: 14px; }
+  .marker { position: absolute; transform: translateX(-50%); width: 14px; height: 14px; margin: 0; padding: 0;
+            border: 1px solid #aeb9c4; border-radius: 3px; background: var(--stop); cursor: ew-resize;
+            touch-action: none; box-shadow: 0 1px 2px rgb(0 0 0 / 50%); }
+  .marker::before { content: ""; position: absolute; left: 50%; top: -7px; transform: translateX(-50%);
+                    border-style: solid; border-width: 0 5px 6px; border-color: transparent transparent #aeb9c4; }
+  .marker::after { content: ""; position: absolute; inset: -8px -4px -4px; }  /* larger grab area */
+  .marker:hover { border-color: #eef3f8; }
+  .marker:hover::before { border-bottom-color: #eef3f8; }
+  .marker[aria-pressed="true"] { border-color: #9de8fa; }
+  .marker[aria-pressed="true"]::before { border-bottom-color: #9de8fa; }
+  .marker:focus-visible { outline: 1px solid #fff; outline-offset: 2px; }
+  /* Angle dial: shows the gradient at its current angle; the needle points where it runs to. */
+  .angle-row { display: flex; align-items: center; gap: 14px; margin: 12px 0 6px; }
+  .angle-row > span:first-child { width: 5.2em; }
+  .angle-row .num { margin-left: auto; }
+  .dial { position: relative; flex: none; width: 64px; height: 64px; border-radius: 50%; cursor: grab;
+          border: 1px solid #607081; touch-action: none; }
+  .dial:active { cursor: grabbing; }
+  .dial:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .dial::before { content: ""; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; border-radius: 50%;
+                  background: #fff; transform: translate(-50%, -50%); box-shadow: 0 0 0 1px rgb(0 0 0 / 55%); }
+  .dial-needle { position: absolute; left: calc(50% - 1px); bottom: 50%; width: 2px; height: 25px; border-radius: 1px;
+                 background: #fff; transform-origin: 50% 100%; box-shadow: 0 0 0 1px rgb(0 0 0 / 45%); pointer-events: none; }
+  .dial-needle::after { content: ""; position: absolute; left: 50%; top: -4px; transform: translateX(-50%);
+                        border-style: solid; border-width: 0 5px 8px; border-color: transparent transparent #fff;
+                        filter: drop-shadow(0 0 1px rgb(0 0 0 / 80%)); }
+  .dial[data-tip]::after { left: 50%; transform: translateX(-50%); }
+  .dial.dragging[data-tip]::after { opacity: 0; }
+  .pop { position: absolute; top: 52px; z-index: 5; width: 216px; padding: 10px; transform: translateX(-50%);
+         background: #1b2530; border: 1px solid #607081; border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 50%); }
+  .sv { position: relative; height: 130px; border-radius: 6px; cursor: crosshair; touch-action: none;
+        background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--hue, 0) 100% 50%)); }
+  .sv-knob { position: absolute; width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%;
+             box-shadow: 0 0 0 1px rgb(0 0 0 / 60%); transform: translate(-50%, -50%); pointer-events: none; }
+  .hue { width: 100%; margin: 10px 0 8px; appearance: none; height: 12px; border-radius: 6px;
+         background: linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red); }
+  .hue::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border-radius: 50%;
+                               background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 60%); cursor: pointer; }
+  .pop-row { display: flex; align-items: center; gap: 8px; }
+  .pop-swatch { width: 24px; height: 24px; border-radius: 4px; border: 1px solid #607081; flex: none; }
+  .hex { width: 6.5em; min-width: 0; font: 13px ui-monospace, monospace; padding: 4px 5px; }
+  .pop-row button { margin: 0 0 0 auto; padding: 5px 11px; }
+  input[type=color] { width: 48px; height: 34px; padding: 3px; cursor: pointer; background: #1b2530;
+                     border: 1px solid #495462; border-radius: 8px; transition: border-color 120ms; }
+  input[type=color]:hover { border-color: #7d8d9d; }
+  input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+  input[type=color]::-webkit-color-swatch { border: 0; border-radius: 5px; }
+  input[type=color]::-moz-color-swatch { border: 0; border-radius: 5px; }
+  .file-row { display: flex; align-items: center; gap: 8px; margin: 7px 0; }
+  input[type=file] { flex: 1; min-width: 0; }
+  #clear { flex: none; min-width: 34px; padding: 2px 6px; font-size: 21px; line-height: 1.25; }
+  button { font: inherit; padding: 7px 9px; margin: 4px 2px 4px 0; cursor: pointer; }
+  /* Dropdowns and number boxes: one dark style, a drawn chevron with even padding. */
+  select, input[type=number], .hex {
+    color: #eef3f8; background-color: #1b2530; border: 1px solid #495462; border-radius: 6px; }
+  select, input[type=number] { font: inherit; font-size: 14px; }
+  select { appearance: none; -webkit-appearance: none; width: 100%; margin: 0; cursor: pointer;
+           padding: 7px 34px 7px 10px; line-height: 1.3;
+           background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23bfccd7' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+           background-repeat: no-repeat; background-position: right 12px center; background-size: 12px 8px; }
+  select:hover, input[type=number]:hover, .hex:hover { border-color: #607081; }
+  select:focus-visible, input[type=number]:focus-visible, .hex:focus-visible { outline: 2px solid #9de8fa; outline-offset: 1px; }
+  input[type=number] { padding: 4px 6px; -moz-appearance: textfield; }
+  input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  .modes { display: grid; gap: 6px; margin-top: 10px; }
+  .modes label { font-size: 14px; color: #bfccd7; }
+  #shape { grid-column: 2 / 4; }
+  /* Small square icon buttons (reverse, clear image) in the same dark style. */
+  #reverse, #clear { color: #eef3f8; background: #1b2530; border: 1px solid #495462; border-radius: 6px; }
+  #reverse:hover, #clear:hover:not(:disabled) { border-color: #607081; background: #24303d; }
+  #clear { width: 34px; height: 34px; min-width: 0; padding: 0; font-size: 20px; line-height: 1; }
+  #clear:disabled { opacity: 0.4; cursor: default; }
+  /* Photo / Color: two tabs joined into one control. */
+  .seg { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; gap: 3px; margin-bottom: 12px;
+         background: #0d1116; border: 1px solid #495462; border-radius: 8px; }
+  .seg label { cursor: pointer; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg span { display: block; text-align: center; padding: 6px 0; border-radius: 6px; font-size: 14px; color: #bfccd7; }
+  .seg label:hover span { color: #eef3f8; }
+  .seg input:checked + span { background: #2a3746; color: #eef3f8; box-shadow: 0 1px 2px rgb(0 0 0 / 40%); }
+  .seg input:focus-visible + span { outline: 2px solid #9de8fa; outline-offset: 1px; }
+  /* Preview column: stays in view while the controls scroll; the screen sits centered
+     in a bezel like the station's own display. */
+  #preview-panel { align-self: start; position: sticky; top: 16px; }
+  .screen { width: fit-content; max-width: 100%; margin: 22px auto 8px; padding: 12px; border-radius: 14px;
+            background: linear-gradient(#0b0f14, #05070a); border: 1px solid #27313c;
+            box-shadow: inset 0 1px 0 rgb(255 255 255 / 5%), 0 12px 32px rgb(0 0 0 / 45%); }
+  .lcd { position: relative; width: 320px; max-width: 100%; aspect-ratio: 4 / 3; background: #000;
+         border-radius: 2px; overflow: hidden; }
+  .lcd img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .lcd img:not([src]) { opacity: 0; }  /* no broken-image icon or alt text before the first frame */
+  .busy { position: absolute; inset: 0; display: grid; place-items: center;
+          background: rgb(0 0 0 / 55%); opacity: 0; pointer-events: none; transition: opacity 120ms; }
+  .screen.loading .busy { opacity: 1; }
+  .spinner { width: 40px; height: 40px; border: 4px solid rgb(255 255 255 / 25%);
+             border-top-color: #fff; border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #message { margin: 8px 0; }
+  #message:empty { display: none; }
+  #message.error { color: #ffadad; }
+  @media (max-width: 710px) { main { grid-template-columns: 1fr; } }
+  /* Step 1: choose firmware. */
+  #subtitle { color: #bfccd7; }
+  .quiet.inline { display: inline; padding: 0 2px; margin-left: 6px; font-size: inherit; }
+  .dropzone { display: grid; justify-items: center; gap: 8px; padding: 64px 24px; text-align: center; cursor: pointer;
+              border: 2px dashed #495462; border-radius: 16px; background: #141a21; color: #bfccd7;
+              transition: border-color 120ms, background 120ms; }
+  .dropzone:hover, .dropzone.over { border-color: #9de8fa; background: #17212b; }
+  .dropzone strong { font-size: 22px; color: #eef3f8; }
+  .dropzone small { max-width: 34em; margin-top: 10px; color: #93a1ae; }
+  .dropzone input { position: absolute; opacity: 0; pointer-events: none; }
+  .dropzone:focus-within { outline: 2px solid #9de8fa; outline-offset: 3px; }
+  .drop-icon { font-size: 34px; color: #9de8fa; line-height: 1; }
+  .checking { display: flex; align-items: center; gap: 12px; margin-top: 16px; color: #bfccd7; }
+  .checking[hidden] { display: none; }
+  .checking .spinner { width: 22px; height: 22px; border-width: 3px; }
+  .error { color: #ffadad; }
+  .error:empty { display: none; }
+  /* Step 3: send. */
+  .station { margin: 12px 0 0; font-size: 14px; color: #bfccd7; display: flex; gap: 8px; align-items: baseline; }
+  .station:empty { display: none; }
+  .station::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #6b7785;
+                     transform: translateY(-1px); }
+  .station.connected::before { background: #5fd38d; box-shadow: 0 0 8px rgb(95 211 141 / 60%); }
+  .station.problem { color: #ffcf8a; }
+  .station.problem::before { background: #ffb347; }
+  .send-result { margin-top: 14px; padding: 14px 16px; border-radius: 10px; border: 1px solid #495462;
+                 background: #141a21; font-size: 14px; }
+  .send-result.ok { border-color: #2f6b4b; }
+  .send-result.failed { border-color: #6b3a40; }
+  .send-result p { margin: 0 0 8px; }
+  .send-result dl { margin: 10px 0 0; }
+  .send-result dt { font-weight: 600; color: #eef3f8; margin-top: 10px; }
+  .send-result dt:first-child { margin-top: 0; }
+  .send-result dd { margin: 2px 0 0; color: #bfccd7; }
+</style>
+<h1>TC22 Firmware Tool</h1>
+<p id="subtitle" hidden><strong id="firmware-name"></strong> (firmware <span id="firmware-version"></span>)
+  <button id="change-firmware" type="button" class="quiet inline">Change firmware</button></p>
+<section id="drop-view" hidden>
+  <label class="dropzone" id="dropzone">
+    <input id="firmware-file" type="file" accept=".zip,.bin,.gbn">
+    <span class="drop-icon" aria-hidden="true">⬇︎</span>
+    <strong>Drop the firmware here</strong>
+    <span>or <u>choose a file</u></span>
+    <small>The firmware zip as downloaded, the .bin inside it, or a theme (.gbn). Get firmware from
+      Geeboon's TC22 download page or the community firmware archive.</small>
+  </label>
+  <div class="checking" id="checking" hidden><div class="spinner"></div><span>Checking the firmware… builds this editor
+    hasn't seen before take up to 20 seconds.</span></div>
+  <p id="drop-error" class="error" role="alert"></p>
+  <button id="cancel-change" type="button" class="quiet" hidden>Back to the editor</button>
+</section>
+<main id="editor-view" hidden>
+  <div>
+    <fieldset>
+      <legend>Text colors</legend>
+      <div id="colors"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Background</legend>
+      <div class="seg" role="radiogroup" aria-label="Background type">
+        <label><input type="radio" name="bg-type" value="photo" checked><span>Photo</span></label>
+        <label><input type="radio" name="bg-type" value="color"><span>Color</span></label>
+      </div>
+      <div id="color-options" hidden>
+        <div class="fill-kinds" role="radiogroup" aria-label="Color style">
+          <label title="Solid"><input type="radio" name="fill-kind" value="solid" checked>
+            <span class="swatch solid"></span><span>Solid</span></label>
+          <label title="Linear gradient"><input type="radio" name="fill-kind" value="linear">
+            <span class="swatch linear"></span><span>Linear</span></label>
+          <label title="Radial gradient"><input type="radio" name="fill-kind" value="radial">
+            <span class="swatch radial"></span><span>Radial</span></label>
+        </div>
+        <div class="color" id="solid-row">
+          <input id="solid" type="color" value="#000000" aria-label="Background color">
+          <span>Background color</span>
+        </div>
+        <div id="gradient-options" hidden>
+          <div class="stops-head">
+            <span class="label-with-info">Color stops
+              <button type="button" class="icon info" aria-label="How to edit color stops"
+                data-tip="Click the bar to add a stop. Drag a stop to move it. Click a stop to change its color or delete it.">i</button>
+            </span>
+            <button id="reverse" type="button" class="icon" aria-label="Reverse gradient"
+              data-tip="Reverse: flip the stops so the gradient runs the other way.">⇄</button>
+          </div>
+          <div class="ramp-wrap">
+            <div id="ramp" class="ramp" title="Click to add a color stop"></div>
+            <div id="markers" class="markers" role="group" aria-label="Color stops"></div>
+            <div id="stop-pop" class="pop" role="dialog" aria-label="Stop color" hidden>
+              <div id="sv" class="sv" aria-label="Saturation and brightness"><div id="sv-knob" class="sv-knob"></div></div>
+              <input id="hue" class="hue" type="range" min="0" max="359" step="1" aria-label="Hue">
+              <div class="pop-row">
+                <span id="pop-swatch" class="pop-swatch"></span>
+                <input id="hex" class="hex" maxlength="7" spellcheck="false" aria-label="Hex color">
+                <button id="stop-delete" type="button" class="secondary danger" title="Delete this stop">Delete</button>
+              </div>
+            </div>
+          </div>
+          <div id="linear-options">
+            <div class="angle-row">
+              <span>Angle</span>
+              <div id="dial" class="dial" role="slider" tabindex="0" aria-label="Gradient angle"
+                   aria-valuemin="0" aria-valuemax="359" aria-valuenow="180" aria-valuetext="180 degrees"
+                   data-tip="Drag to point the gradient. Hold Shift to snap to 15°.">
+                <div id="dial-needle" class="dial-needle"></div>
+              </div>
+              <span class="num"><input id="angle-number" type="number" min="0" max="359" step="1" value="180" aria-label="Angle in degrees">°</span>
+              <input id="angle" type="hidden" value="180">
+            </div>
+          </div>
+          <div id="radial-options" hidden>
+            <div class="angle">
+              <label for="shape">Shape</label>
+              <select id="shape">
+                <option value="ellipse">Ellipse (matches screen)</option>
+                <option value="circle">Circle</option>
+              </select>
+            </div>
+            <div class="angle">
+              <label for="center-x">Center X</label>
+              <input id="center-x" type="range" min="0" max="100" step="1" value="50">
+              <span class="num"><input id="center-x-number" type="number" min="0" max="100" step="1" value="50" aria-label="Center X percent">%</span>
+            </div>
+            <div class="angle">
+              <label for="center-y">Center Y</label>
+              <input id="center-y" type="range" min="0" max="100" step="1" value="50">
+              <span class="num"><input id="center-y-number" type="number" min="0" max="100" step="1" value="50" aria-label="Center Y percent">%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="photo-options">
+        <div class="file-row">
+          <input id="upload" type="file" accept="image/*" aria-label="Background image">
+          <button id="clear" type="button" aria-label="Clear chosen image" title="Clear chosen image" disabled>×</button>
+        </div>
+        <small id="image-name" class="image-name" hidden></small>
+        <div class="modes">
+          <label for="mode">Image sizing</label>
+          <select id="mode">
+            <option value="fit">Fit — whole image, black bars if needed</option>
+            <option value="fill">Fill — centered crop, no black bars</option>
+            <option value="stretch">Stretch — exact size, may distort</option>
+          </select>
+        </div>
+      </div>
+    </fieldset>
+    <div class="actions">
+      <button id="send" type="button" class="primary" disabled>Send to station</button>
+      <button id="download" type="button" class="quiet" disabled>Save file</button>
+      <button id="reset" type="button" class="quiet" title="Forget your saved changes and start from the stock theme">Reset to defaults</button>
+    </div>
+    <p id="station" class="station" role="status"></p>
+    <div id="send-result" class="send-result" role="status" hidden>
+      <p id="send-summary"></p>
+      <div id="send-guide" hidden>
+        <p>Your computer only delivers the file. <strong>The station's own screen tells you whether it installed:</strong></p>
+        <dl>
+          <dt>A counter climbing, such as BIN 0 → 180</dt><dd>Installing. Leave it plugged in.</dd>
+          <dt>UPDATA SUCCESS! Please unplug USB</dt><dd>Installed. Unplug it, then check About → AppVER and your theme.</dd>
+          <dt>Still USB ON after a minute, with no counter</dt><dd>It didn't take the file. Unplug, reconnect, and send again.</dd>
+          <dt>Any error message</dt><dd>The install failed. Reconnect and send stock firmware to recover.</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+  <fieldset id="preview-panel">
+    <legend>Preview</legend>
+    <div class="tabs" id="states" role="tablist" aria-label="Simulated station state"></div>
+    <div class="screen loading" id="screen">
+      <div class="lcd">
+        <img id="preview" alt="Emulated TC22 display" width="320" height="240">
+        <div class="busy" aria-hidden="true"><div class="spinner"></div></div>
+      </div>
+    </div>
+    <p id="message" class="error" role="alert"></p>
+  </fieldset>
+</main>
+<script>
+  const descriptions = {
+    work: ["Work", "Temperature, logo, power %, and No tool and error headings"],
+    sleep: ["Sleep", "Sleeping temperature and status"],
+    shutdown: ["Shutdown", "Shutdown and scalding-protection status"],
+    info: ["Information", "Supporting text, such as setpoint or instructions"],
+  };
+  const byId = id => document.getElementById(id);
+  const controls = {};
+  let image = null, imageName = "", uploadRequest = 0, revision = 0, timer, frameURL;
+  let loadingImage = false;
+  let restored = false;  // don't save until saved settings have been loaded, or defaults would overwrite them
+  let currentState = 0, stateNames = [], stateIds = [];  // tab position -> firmware state number
+  let firmwareVersion = "";
+  const fillKind = () => document.querySelector("input[name=fill-kind]:checked").value;
+
+  function selectState(index, focus = false) {
+    currentState = index;
+    byId("states").querySelectorAll("button").forEach((tab, i) => {
+      tab.setAttribute("aria-selected", String(i === index));
+      tab.tabIndex = i === index ? 0 : -1;
+      if (focus && i === index) tab.focus();
+    });
+    update();
+  }
+
+  function buildTabs(names) {
+    stateNames = names;
+    names.forEach((name, index) => {
+      const tab = Object.assign(document.createElement("button"), {type: "button", textContent: name});
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-controls", "screen");
+      tab.addEventListener("click", () => selectState(index));
+      tab.addEventListener("keydown", event => {
+        const step = {ArrowRight: 1, ArrowLeft: -1}[event.key];
+        if (!step) return;
+        event.preventDefault();
+        selectState((index + step + names.length) % names.length, true);
+      });
+      byId("states").append(tab);
+    });
+    selectState(0);
+  }
+  const preview = byId("preview");
+  const download = byId("download");
+  const upload = byId("upload");
+  // Photo / Color tabs, exposed with a .value like the dropdown they replaced.
+  const backgroundType = {
+    get value() { return document.querySelector("input[name=bg-type]:checked").value; },
+    set value(kind) { document.querySelector(`input[name=bg-type][value="${kind}"]`).checked = true; },
+  };
+  const solid = byId("solid");
+
+  // Progress shows as a spinner over the preview; only errors appear as text.
+  function busy() {
+    byId("message").textContent = "";
+    byId("screen").classList.add("loading");
+  }
+  function done() {
+    byId("message").textContent = "";
+    byId("screen").classList.remove("loading");
+  }
+  function status(text, error = false) {
+    byId("screen").classList.remove("loading");
+    byId("message").textContent = text;
+    byId("message").classList.toggle("error", error);
+  }
+
+  function backgroundFill() {
+    const kind = fillKind();
+    if (kind === "solid") return {kind, color: solid.value};
+    const fill = {kind, stops: sortedStops().map(({color, position}) => ({color, position}))};
+    if (kind === "linear") {
+      fill.angle = Number(byId("angle").value);
+    } else {
+      fill.center = [Number(byId("center-x").value), Number(byId("center-y").value)];
+      fill.shape = byId("shape").value;
+    }
+    return fill;
+  }
+
+  function settings() {
+    const isColor = backgroundType.value === "color";
+    return {
+      colors: Object.fromEntries(Object.entries(controls).map(([name, field]) => [name, field.value])),
+      image: isColor ? null : image,
+      backgroundFill: isColor ? backgroundFill() : null,
+      mode: byId("mode").value,
+      state: stateIds[currentState],
+    };
+  }
+
+  async function send(path, edits) {
+    const reply = await fetch(path, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(edits),
+    });
+    if (!reply.ok) throw new Error(await reply.text());
+    return reply.blob();
+  }
+
+  function update() {
+    saveState();
+    clearTimeout(timer);
+    const next = ++revision;
+    download.disabled = true;
+    if (loadingImage) return;
+    busy();
+    timer = setTimeout(async () => {
+      try {
+        const frame = await send("/preview", settings());
+        if (revision !== next) return;
+        if (frameURL) URL.revokeObjectURL(frameURL);
+        frameURL = URL.createObjectURL(frame);
+        preview.src = frameURL;
+        preview.alt = `${stateNames[currentState]} firmware preview`;
+        done();
+        download.disabled = false;
+      } catch (error) {
+        if (revision === next) status(error.message, true);
+      }
+    }, 150);
+  }
+
+  function encodeFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",", 2)[1]);
+      reader.onerror = () => reject(new Error("Could not read the image."));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function prepareUpload(file) {
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(file);
+    } catch {
+      if (file.size <= 8 * 1024 * 1024) return encodeFile(file);
+      throw new Error("The browser couldn't open this large image. Try saving it as JPEG or PNG.");
+    }
+    try {
+      const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
+      if (scale === 1 && file.size <= 8 * 1024 * 1024) return encodeFile(file);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext("2d", {alpha: false});
+      context.imageSmoothingQuality = "high";
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      // JPEG keeps even a high-entropy 2048-pixel image well under the upload limit.
+      return canvas.toDataURL("image/jpeg", 0.95).split(",", 2)[1];
+    } finally {
+      bitmap.close();
+    }
+  }
+
+  upload.addEventListener("change", async () => {
+    const request = ++uploadRequest;
+    const file = upload.files[0];
+    if (!file) return;
+    byId("clear").disabled = false;
+    ++revision;
+    clearTimeout(timer);
+    download.disabled = true;
+    loadingImage = true;
+    busy();
+    try {
+      const prepared = await prepareUpload(file);
+      if (request !== uploadRequest) return;
+      image = prepared;
+      imageName = file.name;
+      saveImage();
+      showImageName();
+      loadingImage = false;
+      update();
+    } catch (error) {
+      if (request !== uploadRequest) return;
+      loadingImage = false;
+      upload.value = "";
+      status(error.message, true);
+    }
+  });
+  function clearImage() {
+    ++uploadRequest;
+    loadingImage = false;
+    image = null;
+    imageName = "";
+    upload.value = "";
+    byId("clear").disabled = true;
+    saveImage();
+    showImageName();
+  }
+  function showImageName() {
+    // A file input can't be refilled after a refresh, so name the saved image instead.
+    const restored = image && !upload.files.length;
+    byId("image-name").hidden = !restored;
+    byId("image-name").textContent = restored ? `Using saved image: ${imageName || "background"}` : "";
+    byId("clear").disabled = !image;
+  }
+  byId("clear").addEventListener("click", () => {
+    clearImage();
+    update();
+  });
+  function selectBackground() {
+    const isColor = backgroundType.value === "color";
+    byId("photo-options").hidden = isColor;
+    byId("color-options").hidden = !isColor;
+    if (isColor && loadingImage) clearImage();
+    update();
+  }
+  function selectFill() {
+    const kind = fillKind();
+    byId("solid-row").hidden = kind !== "solid";
+    byId("gradient-options").hidden = kind === "solid";
+    byId("linear-options").hidden = kind !== "linear";
+    byId("radial-options").hidden = kind !== "radial";
+    update();
+  }
+
+  // ---- Color stops: the same model as CSS, Figma and Photoshop ----
+  let stops = [{color: "#1d4ed8", position: 0}, {color: "#000000", position: 100}];
+  let selectedStop = stops[0];
+  const sortedStops = () => [...stops].sort((a, b) => a.position - b.position);
+  const hexToRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const rgbToHex = rgb => "#" + rgb.map(v => Math.round(v).toString(16).padStart(2, "0")).join("");
+
+  function colorAt(position) {
+    const sorted = sortedStops();
+    if (position <= sorted[0].position) return sorted[0].color;
+    for (let i = 1; i < sorted.length; i++) {
+      const [a, b] = [sorted[i - 1], sorted[i]];
+      if (position <= b.position) {
+        const mix = b.position > a.position ? (position - a.position) / (b.position - a.position) : 1;
+        const [ca, cb] = [hexToRgb(a.color), hexToRgb(b.color)];
+        return rgbToHex(ca.map((v, j) => v + (cb[j] - v) * mix));
+      }
+    }
+    return sorted[sorted.length - 1].color;
+  }
+
+
+  // Markers persist across redraws so dragging keeps pointer capture and focus.
+  const markerFor = new Map();
+
+  function drawStops() {
+    const css = sortedStops().map(s => `${s.color} ${s.position}%`).join(", ");
+    byId("ramp").style.background = `linear-gradient(90deg, ${css})`;
+    drawDial();  // the dial previews the gradient too
+    for (const [stop, marker] of markerFor) {
+      if (!stops.includes(stop)) { marker.remove(); markerFor.delete(stop); }
+    }
+    for (const stop of stops) {
+      let marker = markerFor.get(stop);
+      if (!marker) {
+        marker = Object.assign(document.createElement("button"), {type: "button", className: "marker"});
+        marker.addEventListener("pointerdown", event => dragStop(event, stop));
+        marker.addEventListener("keydown", event => keyStop(event, stop));
+        marker.addEventListener("focus", () => { if (selectedStop !== stop) selectStop(stop); });
+        byId("markers").append(marker);
+        markerFor.set(stop, marker);
+      }
+      marker.style.left = `${stop.position}%`;
+      marker.style.setProperty("--stop", stop.color);
+      marker.setAttribute("aria-label", `Stop ${stop.color} at ${stop.position}%`);
+      marker.setAttribute("aria-pressed", String(stop === selectedStop));
+    }
+    byId("stop-delete").disabled = stops.length <= 2;
+    const pop = byId("stop-pop");
+    if (!pop.hidden && popStop) {
+      // Sit under the stop, but keep the whole picker inside the bar's width.
+      const width = byId("ramp").offsetWidth, half = pop.offsetWidth / 2;
+      const x = width * popStop.position / 100;
+      pop.style.left = `${Math.min(width - half, Math.max(half, x))}px`;
+    }
+  }
+
+  function selectStop(stop, focus = false) {
+    selectedStop = stop;
+    drawStops();
+    saveState();
+    if (focus) markerFor.get(stop).focus();
+  }
+
+  function positionFrom(event) {
+    const box = byId("ramp").getBoundingClientRect();
+    return Math.round(Math.min(100, Math.max(0, (event.clientX - box.left) / box.width * 100)));
+  }
+
+  function dragStop(event, stop) {
+    event.preventDefault();
+    const marker = markerFor.get(stop);
+    selectStop(stop, true);
+    marker.setPointerCapture(event.pointerId);
+    let moved = false;
+    const move = e => {
+      const position = positionFrom(e);
+      if (position === stop.position) return;
+      moved = true;
+      stop.position = position;
+      drawStops();
+    };
+    const wasOpen = !byId("stop-pop").hidden && popStop === stop;
+    if (!wasOpen) closePicker();
+    const end = event => {
+      marker.removeEventListener("pointermove", move);
+      marker.removeEventListener("pointerup", end);
+      marker.removeEventListener("pointercancel", end);
+      if (moved) update();  // render once on release; the bar updates live while dragging
+      else if (event.type === "pointerup") wasOpen ? closePicker() : openPicker(stop);  // a click toggles
+    };
+    marker.addEventListener("pointermove", move);
+    marker.addEventListener("pointerup", end);
+    marker.addEventListener("pointercancel", end);
+  }
+
+  function keyStop(event, stop) {
+    const step = {ArrowRight: 1, ArrowLeft: -1}[event.key];
+    if (step) {
+      event.preventDefault();
+      stop.position = Math.min(100, Math.max(0, stop.position + step * (event.shiftKey ? 10 : 1)));
+      selectStop(stop, true);
+      update();
+    } else if ((event.key === "Delete" || event.key === "Backspace") && stops.length > 2) {
+      event.preventDefault();
+      removeStop(stop);
+    } else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      byId("stop-pop").hidden ? openPicker(stop) : closePicker();
+    }
+  }
+
+  function removeStop(stop) {
+    if (stops.length <= 2) return;
+    closePicker();
+    stops = stops.filter(s => s !== stop);
+    selectStop(sortedStops()[0]);
+    update();
+  }
+
+  // ---- Stop color picker: saturation/brightness square, hue strip, hex, delete ----
+  let popStop = null, hsv = [0, 0, 0];
+  function hexToHsv(hex) {
+    const [r, g, b] = hexToRgb(hex).map(v => v / 255);
+    const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+    let h = 0;
+    if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [(h * 60 + 360) % 360, max ? d / max : 0, max];
+  }
+  function hsvToHex([h, s, v]) {
+    const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+    return rgbToHex([f(5), f(3), f(1)].map(c => c * 255));
+  }
+  function drawPicker() {
+    const [h, s, v] = hsv;
+    byId("sv").style.setProperty("--hue", h);
+    byId("sv-knob").style.left = `${s * 100}%`;
+    byId("sv-knob").style.top = `${(1 - v) * 100}%`;
+    byId("hue").value = Math.round(h);
+    byId("pop-swatch").style.background = popStop.color;
+    if (document.activeElement !== byId("hex")) byId("hex").value = popStop.color;
+  }
+  function openPicker(stop, scroll = true) {
+    popStop = stop;
+    selectStop(stop);
+    hsv = hexToHsv(stop.color);
+    byId("stop-pop").hidden = false;
+    drawStops();
+    drawPicker();
+    if (scroll) byId("stop-pop").scrollIntoView({block: "nearest", behavior: "smooth"});
+    saveState();
+  }
+  function closePicker() {
+    byId("stop-pop").hidden = true;
+    popStop = null;
+    saveState();
+  }
+  function setPickedColor(render = true) {
+    popStop.color = hsvToHex(hsv);
+    drawStops();
+    drawPicker();
+    if (render) update();
+  }
+  byId("sv").addEventListener("pointerdown", event => {
+    event.preventDefault();
+    const sv = byId("sv");
+    sv.setPointerCapture(event.pointerId);
+    const pick = e => {
+      const box = sv.getBoundingClientRect();
+      hsv[1] = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
+      hsv[2] = 1 - Math.min(1, Math.max(0, (e.clientY - box.top) / box.height));
+      setPickedColor(false);  // the bar follows live; the screen renders on release
+    };
+    const end = () => {
+      sv.removeEventListener("pointermove", pick);
+      sv.removeEventListener("pointerup", end);
+      sv.removeEventListener("pointercancel", end);
+      update();
+    };
+    pick(event);
+    sv.addEventListener("pointermove", pick);
+    sv.addEventListener("pointerup", end);
+    sv.addEventListener("pointercancel", end);
+  });
+  byId("hue").addEventListener("input", () => { hsv[0] = Number(byId("hue").value); setPickedColor(); });
+  byId("hex").addEventListener("input", () => {
+    const text = byId("hex").value.trim();
+    const hex = (text.startsWith("#") ? text : `#${text}`).toLowerCase();
+    if (!/^#[0-9a-f]{6}$/.test(hex)) return;
+    popStop.color = hex;
+    hsv = hexToHsv(hex);
+    drawStops();
+    drawPicker();
+    update();
+  });
+  byId("hex").addEventListener("blur", () => { if (popStop) byId("hex").value = popStop.color; });
+  byId("stop-delete").addEventListener("click", () => removeStop(popStop));
+  document.addEventListener("pointerdown", event => {
+    if (byId("stop-pop").hidden) return;
+    if (byId("stop-pop").contains(event.target) || byId("markers").contains(event.target)) return;
+    closePicker();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !byId("stop-pop").hidden) {
+      const stop = popStop;
+      closePicker();
+      markerFor.get(stop)?.focus();
+    }
+  });
+
+  byId("ramp").addEventListener("click", event => {
+    if (stops.length >= 16) return;
+    const position = positionFrom(event);
+    const stop = {color: colorAt(position), position};
+    stops.push(stop);
+    selectStop(stop, true);
+    update();
+  });
+  byId("reverse").addEventListener("click", () => {
+    stops.forEach(stop => { stop.position = 100 - stop.position; });
+    drawStops();
+    update();
+  });
+
+  // Each slider is paired with a number box; either one drives the other.
+  function pair(name, low, high) {
+    const slider = byId(name), box = byId(`${name}-number`);
+    slider.addEventListener("input", () => { box.value = slider.value; update(); });
+    box.addEventListener("change", () => {
+      const value = Math.round(Number(box.value));
+      slider.value = Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : slider.value;
+      box.value = slider.value;
+      update();
+    });
+  }
+  // ---- Angle dial: CSS convention, 0° points up and 90° points right ----
+  function drawDial() {
+    const angle = Number(byId("angle").value);
+    const css = sortedStops().map(s => `${s.color} ${s.position}%`).join(", ");
+    byId("dial").style.background = `linear-gradient(${angle}deg, ${css})`;
+    byId("dial-needle").style.transform = `rotate(${angle}deg)`;
+    byId("dial").setAttribute("aria-valuenow", angle);
+    byId("dial").setAttribute("aria-valuetext", `${angle} degrees`);
+  }
+  function setAngle(degrees, render = true) {
+    const angle = ((Math.round(degrees) % 360) + 360) % 360;
+    byId("angle").value = angle;
+    byId("angle-number").value = angle;
+    drawDial();
+    if (render) update();
+  }
+  byId("dial").addEventListener("pointerdown", event => {
+    event.preventDefault();
+    const dial = byId("dial");
+    dial.focus();
+    dial.setPointerCapture(event.pointerId);
+    dial.classList.add("dragging");
+    const aim = e => {
+      const box = dial.getBoundingClientRect();
+      const dx = e.clientX - (box.left + box.width / 2), dy = e.clientY - (box.top + box.height / 2);
+      if (Math.hypot(dx, dy) < 3) return;  // too close to the center to have a direction
+      let angle = Math.atan2(dx, -dy) * 180 / Math.PI;
+      if (e.shiftKey) angle = Math.round(angle / 15) * 15;
+      setAngle(angle, false);  // the dial follows live; the screen renders on release
+    };
+    const end = () => {
+      dial.removeEventListener("pointermove", aim);
+      dial.removeEventListener("pointerup", end);
+      dial.removeEventListener("pointercancel", end);
+      dial.classList.remove("dragging");
+      update();
+    };
+    aim(event);
+    dial.addEventListener("pointermove", aim);
+    dial.addEventListener("pointerup", end);
+    dial.addEventListener("pointercancel", end);
+  });
+  byId("dial").addEventListener("keydown", event => {
+    const step = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1}[event.key];
+    if (!step) return;
+    event.preventDefault();
+    setAngle(Number(byId("angle").value) + step * (event.shiftKey ? 15 : 1));
+  });
+  byId("angle-number").addEventListener("change", () => {
+    const value = Number(byId("angle-number").value);
+    setAngle(Number.isFinite(value) ? value : Number(byId("angle").value));
+  });
+  pair("center-x", 0, 100);
+  pair("center-y", 0, 100);
+  byId("shape").addEventListener("change", update);
+  drawStops();
+
+  document.querySelectorAll("input[name=bg-type]").forEach(tab => tab.addEventListener("change", selectBackground));
+  document.querySelectorAll("input[name=fill-kind]").forEach(radio => radio.addEventListener("change", selectFill));
+  solid.addEventListener("input", update);
+  byId("mode").addEventListener("change", update);
+  download.addEventListener("click", async () => {
+    const current = revision;
+    download.disabled = true;
+    try {
+      const packageFile = await send("/export", settings());
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(packageFile);
+      link.download = `tc22-custom-${firmwareVersion.replace(/[^0-9a-z.]+/gi, "-")}.gbn`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (error) {
+      if (revision === current) status(error.message, true);
+    } finally {
+      if (revision === current) download.disabled = false;
+    }
+  });
+
+  // ---- Remember settings and view across refreshes ----
+  // Small settings go to localStorage, which writes synchronously and so survives an
+  // immediate refresh. The photo can be megabytes, so it lives in IndexedDB.
+  const STORE_KEY = "tc22-editor:v1";
+  const hexColor = value => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+  const inRange = (value, low, high) => typeof value === "number" && Number.isFinite(value) && value >= low && value <= high;
+  history.scrollRestoration = "manual";
+
+  function saveState() {
+    if (!restored) return;
+    const state = {
+      colors: Object.fromEntries(Object.entries(controls).map(([name, field]) => [name, field.value])),
+      background: backgroundType.value,
+      mode: byId("mode").value,
+      fill: fillKind(),
+      solid: solid.value,
+      stops: stops.map(({color, position}) => ({color, position})),
+      angle: Number(byId("angle").value),
+      center: [Number(byId("center-x").value), Number(byId("center-y").value)],
+      shape: byId("shape").value,
+      tab: currentState,
+      selectedStop: stops.indexOf(selectedStop),
+      pickerOpen: !byId("stop-pop").hidden && popStop === selectedStop,
+      scrollY: Math.round(window.scrollY),
+    };
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {}
+  }
+  addEventListener("pagehide", saveState);
+  let scrollTimer;
+  addEventListener("scroll", () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(saveState, 200); });
+
+  function openImageStore() {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open("tc22-editor", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("files");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+  async function imageStore(mode, action) {
+    const db = await openImageStore();
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction("files", mode);
+        const request = action(tx.objectStore("files"));
+        tx.oncomplete = () => resolve(request.result);
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  }
+  function saveImage() {
+    if (!restored) return;
+    const value = image ? {data: image, name: imageName} : null;
+    imageStore("readwrite", store => value ? store.put(value, "image") : store.delete("image")).catch(() => {});
+  }
+
+  async function restoreState() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch {}
+    if (!saved || typeof saved !== "object") return null;
+    for (const [name, field] of Object.entries(controls)) {
+      if (hexColor(saved.colors?.[name])) field.value = saved.colors[name];
+    }
+    if (["photo", "color"].includes(saved.background)) backgroundType.value = saved.background;
+    if (["fit", "fill", "stretch"].includes(saved.mode)) byId("mode").value = saved.mode;
+    const radio = document.querySelector(`input[name=fill-kind][value="${["solid", "linear", "radial"].includes(saved.fill) ? saved.fill : "solid"}"]`);
+    radio.checked = true;
+    if (hexColor(saved.solid)) solid.value = saved.solid;
+    if (Array.isArray(saved.stops) && saved.stops.length >= 2 && saved.stops.length <= 16
+        && saved.stops.every(s => hexColor(s?.color) && inRange(s?.position, 0, 100))) {
+      stops = saved.stops.map(({color, position}) => ({color, position: Math.round(position)}));
+    }
+    selectedStop = stops[saved.selectedStop] ?? stops[0];
+    if (inRange(saved.angle, 0, 359)) setAngle(saved.angle, false);
+    const set = (name, value, low, high) => {
+      if (inRange(value, low, high)) byId(name).value = byId(`${name}-number`).value = Math.round(value);
+    };
+    set("center-x", saved.center?.[0], 0, 100);
+    set("center-y", saved.center?.[1], 0, 100);
+    if (["ellipse", "circle"].includes(saved.shape)) byId("shape").value = saved.shape;
+    if (Number.isInteger(saved.tab) && saved.tab >= 0 && saved.tab < stateNames.length) selectState(saved.tab);
+    try {
+      const file = await imageStore("readonly", store => store.get("image"));
+      if (file && typeof file.data === "string") { image = file.data; imageName = file.name || ""; }
+    } catch {}
+    drawStops();
+    return saved;
+  }
+
+  // Two clicks, so a stray click can't throw away someone's work.
+  let resetTimer;
+  byId("reset").addEventListener("click", async () => {
+    const button = byId("reset");
+    if (!button.classList.contains("confirm")) {
+      button.classList.add("confirm");
+      button.textContent = "Click again to reset";
+      resetTimer = setTimeout(() => { button.classList.remove("confirm"); button.textContent = "Reset to defaults"; }, 4000);
+      return;
+    }
+    clearTimeout(resetTimer);
+    restored = false;  // stop pagehide from saving the current state back
+    try { localStorage.removeItem(STORE_KEY); } catch {}
+    try { await imageStore("readwrite", store => store.delete("image")); } catch {}
+    scrollTo(0, 0);
+    location.reload();
+  });
+
+  // ---- Step 1: choose the firmware ----
+  // The chosen file is kept in IndexedDB so a refresh, or restarting the editor,
+  // comes back to it instead of asking again.
+  async function loadFirmware(data, name) {
+    const reply = await fetch("/load", {
+      method: "POST",
+      headers: {"Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(name)},
+      body: data,
+    });
+    if (!reply.ok) throw new Error(await reply.text() || "That file couldn't be loaded.");
+    return reply.json();
+  }
+
+  function showDrop(canCancel) {
+    byId("drop-view").hidden = false;
+    byId("editor-view").hidden = true;
+    byId("subtitle").hidden = true;
+    byId("cancel-change").hidden = !canCancel;
+    byId("checking").hidden = true;
+    byId("dropzone").hidden = false;
+  }
+
+  async function chooseFirmware(file) {
+    if (!file) return;
+    byId("drop-error").textContent = "";
+    if (!/\.(zip|bin|gbn)$/i.test(file.name)) {
+      byId("drop-error").textContent = "Choose the firmware download (.zip), a .bin firmware file, or a .gbn theme.";
+      return;
+    }
+    byId("dropzone").hidden = true;
+    byId("checking").hidden = false;
+    try {
+      const data = await file.arrayBuffer();
+      await loadFirmware(data, file.name);
+      await imageStore("readwrite", store => store.put({data, name: file.name}, "firmware")).catch(() => {});
+      saveState();
+      location.reload();
+    } catch (error) {
+      byId("checking").hidden = true;
+      byId("dropzone").hidden = false;
+      byId("drop-error").textContent = error.message;
+    }
+  }
+
+  byId("firmware-file").addEventListener("change", event => chooseFirmware(event.target.files[0]));
+  addEventListener("dragover", event => {
+    if (byId("drop-view").hidden) return;
+    event.preventDefault();
+    byId("dropzone").classList.add("over");
+  });
+  addEventListener("dragleave", event => {
+    if (!event.relatedTarget) byId("dropzone").classList.remove("over");
+  });
+  addEventListener("drop", event => {
+    if (byId("drop-view").hidden) return;
+    event.preventDefault();
+    byId("dropzone").classList.remove("over");
+    chooseFirmware(event.dataTransfer.files[0]);
+  });
+  byId("change-firmware").addEventListener("click", () => showDrop(true));
+  byId("cancel-change").addEventListener("click", () => {
+    byId("drop-view").hidden = true;
+    byId("editor-view").hidden = false;
+    byId("subtitle").hidden = false;
+  });
+
+  // ---- Step 3: send to the station ----
+  const sendButton = byId("send");
+  let stationConnected = false, sending = false, stationTimer;
+
+  function syncSend() {
+    sendButton.disabled = download.disabled || !stationConnected || sending;
+  }
+  // The preview code enables Save when a valid package can be built; Send follows it.
+  new MutationObserver(syncSend).observe(download, {attributes: true, attributeFilter: ["disabled"]});
+
+  const systemName = /Mac/i.test(navigator.platform) ? "Mac" : /Win/i.test(navigator.platform) ? "Windows" : "computer";
+
+  async function checkStation() {
+    clearTimeout(stationTimer);
+    if (!sending && !document.hidden) {
+      const line = byId("station");
+      try {
+        const reply = await (await fetch("/station")).json();
+        stationConnected = reply.connected;
+        line.className = "station" + (reply.connected ? " connected" : reply.problem && !reply.unsupported ? " problem" : "");
+        line.textContent = reply.connected
+          ? "Station connected and ready."
+          : reply.problem || "To send, plug the station's front USB-C port into this computer and wait for USB ON on its screen.";
+      } catch {
+        stationConnected = false;
+      }
+      syncSend();
+    }
+    stationTimer = setTimeout(checkStation, 2000);
+  }
+  document.addEventListener("visibilitychange", checkStation);
+
+  sendButton.addEventListener("click", async () => {
+    const panel = byId("send-result");
+    sending = true;
+    syncSend();
+    sendButton.textContent = "Sending…";
+    panel.hidden = false;
+    panel.className = "send-result";
+    byId("send-guide").hidden = true;
+    byId("send-summary").textContent = `Enter your ${systemName} password in the dialog that appears. The editor then writes the firmware to the station.`;
+    try {
+      const reply = await fetch("/send", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(settings()),
+      });
+      if (!reply.ok) throw new Error(await reply.text());
+      const result = await reply.json();
+      if (result.ok) {
+        panel.className = "send-result ok";
+        byId("send-summary").innerHTML = "<strong>Sent.</strong> Now watch the station's screen.";
+        byId("send-guide").hidden = false;
+      } else if (result.cancelled) {
+        byId("send-summary").textContent = result.error;
+      } else {
+        panel.className = "send-result failed";
+        byId("send-summary").textContent = `Not sent: ${result.error}`;
+        byId("send-guide").hidden = !/write|station display/i.test(result.error);
+      }
+    } catch (error) {
+      panel.className = "send-result failed";
+      byId("send-summary").textContent = `Not sent: ${error.message}`;
+    } finally {
+      sending = false;
+      sendButton.textContent = "Send to station";
+      checkStation();
+    }
+  });
+
+  async function startEditor(initial) {
+      byId("drop-view").hidden = true;
+      byId("editor-view").hidden = false;
+      byId("subtitle").hidden = false;
+      byId("firmware-name").textContent = initial.name;
+      for (const [name, value] of Object.entries(initial.colors)) {
+        const [title, detail] = descriptions[name];
+        const label = document.createElement("div");
+        label.className = "color";
+        const input = Object.assign(document.createElement("input"), {type: "color", value});
+        input.setAttribute("aria-label", title);
+        input.addEventListener("input", update);
+        controls[name] = input;
+        const text = document.createElement("span");
+        text.textContent = title;
+        const description = document.createElement("small");
+        description.textContent = detail;
+        text.append(description);
+        label.append(input, text);
+        byId("colors").append(label);
+      }
+      stateIds = initial.stateIds;
+      buildTabs(initial.states);
+      firmwareVersion = initial.version;
+      byId("firmware-version").textContent = firmwareVersion;
+      const saved = await restoreState();
+      selectFill();  // show the controls for the restored color style
+      selectBackground();
+      showImageName();
+      restored = true;
+      if (saved?.pickerOpen && stops.includes(selectedStop) && fillKind() !== "solid"
+          && backgroundType.value === "color") {
+        openPicker(selectedStop, false);
+      }
+      requestAnimationFrame(() => scrollTo(0, inRange(saved?.scrollY, 0, 1e6) ? saved.scrollY : 0));
+      saveState();
+      checkStation();
+  }
+
+  (async () => {
+    try {
+      const response = await fetch("/settings");
+      if (!response.ok) throw new Error("Could not reach the editor.");
+      let initial = await response.json();
+      if (!initial.loaded) {
+        // The editor restarted without a file: reopen the one chosen last time.
+        const saved = await imageStore("readonly", store => store.get("firmware")).catch(() => null);
+        initial = null;
+        if (saved?.data && saved.name) {
+          try { initial = await loadFirmware(saved.data, saved.name); } catch {}
+        }
+      }
+      if (initial?.loaded) await startEditor(initial);
+      else showDrop(false);
+    } catch (error) {
+      showDrop(false);
+      byId("drop-error").textContent = error.message;
+    }
+  })();
+</script>
+</html>
