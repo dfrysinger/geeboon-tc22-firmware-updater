@@ -20,4 +20,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      - run: python -m pip install unicorn Pillow
       - run: python -m unittest -v
+      - name: Station lookup runs on this system (no station attached)
+        run: python -c "import geeboon_flash as f, geeboon_editor as e; print(e.station_status()); assert e.station_status() == {'connected': False}"

@@ -27,7 +27,10 @@ The Windows File Explorer transfer was also verified on the same station, using 
 
 Close the Terminal window to quit the editor. It reopens the last firmware you chose.
 
-**Linux and Windows:** run `python3 geeboon_editor.py` (after `pip install unicorn Pillow`). Opening, customizing, previewing and **Save file** work; tested on Linux (Python 3.12, aarch64). **Send to station** is macOS-only for now, so save the file and copy it onto the station as described in [Transfer from Windows](#transfer-from-windows). Linux transfer is unverified.
+**Linux and Windows:** run `python3 geeboon_editor.py` (after `pip install unicorn Pillow`). Everything above works, including **Send to station**:
+
+- **Linux** finds the station by its USB identity, unmounts it, and writes the same sectors in the same order as macOS, straight to the device (`O_DIRECT`). Your desktop asks for your password (polkit). Without `pkexec`, save the file and run `sudo python3 geeboon_flash.py --write file.gbn`. The write path is tested on a 2048-byte-sector loop device; it has not yet been tried on a real station.
+- **Windows** copies the file onto the `GEEBOON-MSD` drive with the same Windows copy File Explorer uses, which is the transfer the macOS and Linux write order replays. No administrator rights are needed. Not yet tried on a real station.
 
 ## Requirements
 
@@ -142,7 +145,7 @@ For the tested 1.28-to-1.31 upgrade, the updater automatically starts data at se
 
 ## Transfer from Windows
 
-Connect the station and wait for `GEEBOON-MSD` in File Explorer. Copy the extracted verified `.bin` **or** the matching `.gbn` to its root, one package at a time. Follow the same station-display and post-reboot checks above. The Mac live script is not required on Windows. Linux Live USB transfer is unverified; creating and inspecting packages is independent of the transfer method.
+The editor's **Send to station** does this for you. To do it by hand: connect the station and wait for `GEEBOON-MSD` in File Explorer. Copy the extracted verified `.bin` **or** the matching `.gbn` to its root, one package at a time. Follow the same station-display and post-reboot checks above. The Mac live script is not required on Windows. Linux Live USB transfer is unverified; creating and inspecting packages is independent of the transfer method.
 
 ## Troubleshooting and limits
 

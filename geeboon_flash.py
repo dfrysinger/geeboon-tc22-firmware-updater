@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Probe or update the attached Geeboon TC22 from macOS."""
+"""Probe or update the attached Geeboon TC22 from macOS, Linux, or Windows."""
 
 import argparse
 import hashlib
@@ -9,6 +9,7 @@ import re
 import stat
 import struct
 import subprocess
+import sys
 from pathlib import Path
 
 from geeboon_layout import BOOT, BIN_METADATA, CLEAN_FAT, GBN_METADATA
@@ -94,6 +95,206 @@ def snapshot(fd):
     if len(data) != IMAGE_SIZE:
         raise ValueError("short read from Geeboon USB media")
     return data
+
+
+# ---- Linux ----
+# The station is found by its USB identity in sysfs and written through the
+# block device with O_DIRECT, so each write reaches the station as exactly the
+# sectors and order planned (the page cache would merge, split and reorder them).
+
+SYSFS = Path("/sys")
+DEV = Path("/dev")
+
+
+def read_attribute(path):
+    return path.read_text().strip()
+
+
+def linux_candidates(sys_root=SYSFS):
+    block = sys_root / "block"
+    for entry in sorted(block.iterdir()) if block.is_dir() else ():
+        try:
+            device = (entry / "device").resolve(strict=True)
+        except OSError:
+            continue
+        usb = next((p for p in (device, *device.parents) if (p / "idVendor").is_file()), None)
+        if usb is None:
+            continue
+        serial = read_attribute(usb / "serial") if (usb / "serial").is_file() else None
+        if (read_attribute(usb / "idVendor"), read_attribute(usb / "idProduct"), serial) == ("0484", "5722", "GEEBOON"):
+            yield entry, usb
+
+
+def linux_identify(sys_root=SYSFS, dev_root=DEV, stat_device=os.stat):
+    matches = list(linux_candidates(sys_root))
+    if len(matches) != 1:
+        raise ValueError(f"expected exactly one Geeboon USB disk; found {len(matches)}")
+    entry, usb = matches[0]
+    name = entry.name
+    if not re.fullmatch(r"sd[a-z]+", name):
+        raise ValueError("could not identify the Geeboon whole-disk device")
+    expected = {
+        "size": str(IMAGE_SIZE // 512), "queue/logical_block_size": str(SECTOR),
+        "removable": "1", "ro": "0",
+    }
+    for field, value in expected.items():
+        if read_attribute(entry / field) != value:
+            raise ValueError(f"Geeboon disk check failed: {field}")
+    if any((child / "partition").is_file() for child in entry.iterdir()):
+        raise ValueError("Geeboon disk check failed: partitions")
+    major, minor = (int(part) for part in read_attribute(entry / "dev").split(":"))
+    path = dev_root / name
+    info = stat_device(path)
+    if not stat.S_ISBLK(info.st_mode) or info.st_rdev != os.makedev(major, minor):
+        raise ValueError("Geeboon disk check failed: device node")
+    identity = (name, str(usb), info.st_rdev, read_attribute(usb / "busnum"), read_attribute(usb / "devnum"))
+    return identity, {"device": str(path)}
+
+
+def linux_mounts(rdev, mountinfo=Path("/proc/self/mountinfo")):
+    """Mount points of the block device rdev, read from mountinfo."""
+    found = []
+    for line in mountinfo.read_text().splitlines():
+        fields = line.split()
+        if f"{os.major(rdev)}:{os.minor(rdev)}" == fields[2]:
+            found.append(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), fields[4]))
+    return found
+
+
+def linux_open(identity, flags):
+    name, _, rdev, _, _ = identity
+    fd = os.open(DEV / name, flags | os.O_DIRECT | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISBLK(info.st_mode) or info.st_rdev != rdev:
+            raise ValueError("block device identity changed")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def direct_read(fd):
+    import mmap
+
+    buffer = mmap.mmap(-1, IMAGE_SIZE)  # page-aligned, as O_DIRECT requires
+    try:
+        if os.preadv(fd, [buffer], 0) != IMAGE_SIZE:
+            raise ValueError("short read from Geeboon USB media")
+        return bytes(buffer)
+    finally:
+        buffer.close()
+
+
+def linux_unmount(identity):
+    for point in linux_mounts(identity[2]):
+        print(f"Unmounting {point}", flush=True)
+        command("umount", point)
+    current, _ = linux_identify()
+    if current != identity or linux_mounts(identity[2]):
+        raise ValueError("Geeboon identity or mount state changed while unmounting")
+
+
+def linux_flash(identity, build_plan, write):
+    """Unmount, take the baseline, plan, and (if write) send the plan.
+
+    Linux marks a mounted FAT volume dirty in its boot sector, so the baseline
+    is read only after unmounting. O_EXCL keeps it from being mounted again
+    while the device is open.
+    """
+    import mmap
+
+    linux_unmount(identity)
+    fd = linux_open(identity, (os.O_RDWR | os.O_EXCL | os.O_DSYNC) if write else os.O_RDONLY)
+    try:
+        plan = build_plan(direct_read(fd))
+        if not write:
+            return
+        current, _ = linux_identify()
+        if current != identity:
+            raise ValueError("Geeboon identity changed before writing")
+        buffer = mmap.mmap(-1, max(len(data) for _, data in plan))
+        try:
+            for index, (lba, data) in enumerate(plan, 1):
+                print(f"Write {index}/{len(plan)}: sector {lba}, {len(data)} bytes", flush=True)
+                buffer[:len(data)] = data
+                try:
+                    written = os.pwrite(fd, memoryview(buffer)[:len(data)], lba * SECTOR)
+                except OSError as error:
+                    raise ValueError(f"write {index} failed: {error}; check the station display") from error
+                if written != len(data):
+                    raise ValueError(f"short write {index}; check the station display")
+            os.fsync(fd)
+        finally:
+            buffer.close()
+    finally:
+        os.close(fd)
+    print("All writes returned successfully. Check the station for UPDATA SUCCESS!")
+
+
+# ---- Windows ----
+# Geeboon's own procedure on Windows is a plain copy onto the GEEBOON-MSD drive,
+# and the macOS/Linux write order is a replay of exactly that transfer. So on
+# Windows the package is copied with CopyFileW, as File Explorer does.
+
+def windows_drive():
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32
+    kernel32.SetErrorMode(1)  # SEM_FAILCRITICALERRORS: no dialogs for empty card readers
+    mask = kernel32.GetLogicalDrives()
+    found = []
+    for index in range(26):
+        if not mask >> index & 1:
+            continue
+        root = f"{chr(65 + index)}:\\"
+        if kernel32.GetDriveTypeW(root) != 2:  # DRIVE_REMOVABLE
+            continue
+        label = ctypes.create_unicode_buffer(261)
+        filesystem = ctypes.create_unicode_buffer(261)
+        if not kernel32.GetVolumeInformationW(root, label, 261, None, None, None, filesystem, 261):
+            continue
+        if label.value.upper() != "GEEBOON-MSD":
+            continue
+        total = ctypes.c_ulonglong()
+        if not kernel32.GetDiskFreeSpaceExW(root, None, ctypes.byref(total), None):
+            continue
+        found.append((root, filesystem.value, total.value))
+    if len(found) != 1:
+        raise ValueError(f"expected exactly one Geeboon USB disk; found {len(found)}")
+    root, filesystem, total = found[0]
+    if not filesystem.upper().startswith("FAT") or not 0 < total <= IMAGE_SIZE:
+        raise ValueError("Geeboon disk check failed: filesystem or size")
+    return root
+
+
+def windows_check_clean(root):
+    names = {name.upper() for name in os.listdir(root)} - {"SYSTEM VOLUME INFORMATION"}
+    if names != {"READY.TXT"}:
+        raise ValueError("the station's drive is not in a fresh update session; "
+                         "unplug it, reconnect, wait for USB ON, and try again")
+
+
+def windows_copy(root, source):
+    import ctypes
+
+    windows_check_clean(root)
+    target = os.path.join(root, source.name)
+    print(f"Copying {source.name} to {root}", flush=True)
+    if not ctypes.windll.kernel32.CopyFileW(str(source), target, True):
+        raise ValueError(f"copy failed: {ctypes.WinError()}; check the station display")
+    print("Copy finished. Check the station for UPDATA SUCCESS!")
+
+
+def station_check():
+    """Raise ValueError unless exactly one station in update mode is attached. Never writes."""
+    if sys.platform == "win32":
+        windows_check_clean(windows_drive())
+    elif sys.platform.startswith("linux"):
+        linux_identify()
+    else:
+        _, info = identify()
+        check_mounted(info)
 
 
 THEME_ENTRY = b"BLACK-~1GBN"  # directory entry name in the captured Windows theme transfer
@@ -219,6 +420,29 @@ def main():
                 raise ValueError("live firmware accepts only verified stock 1.31 and 1.28 BINs")
             else:
                 alternate_layout = args.installed_version == "1.28"
+        if sys.platform == "win32":
+            root = windows_drive()
+            windows_check_clean(root)
+            print(f"Verified GEEBOON-MSD at {root} (fresh update session)", flush=True)
+            if args.write:
+                print(f"Package SHA-256: {digest(package)}", flush=True)
+                windows_copy(root, args.package)
+            return
+        if sys.platform.startswith("linux"):
+            identity, _ = linux_identify()
+            print(f"Verified GEEBOON-MSD on /dev/{identity[0]} (USB 0484:5722, 512 KiB)", flush=True)
+            if not (args.read_media or args.write):
+                return
+
+            def build_plan(baseline):
+                plan = prepare(baseline, package, theme, alternate_layout=alternate_layout)
+                print(f"Validated {len(plan)} ordered writes against the live media snapshot", flush=True)
+                if args.write:
+                    print(f"Package SHA-256: {digest(package)}", flush=True)
+                return plan
+
+            linux_flash(identity, build_plan, args.write)
+            return
         identity, info = identify()
         check_mounted(info)
         print(f"Verified GEEBOON-MSD on /dev/{identity[0]} (USB 0484:5722, 512 KiB)", flush=True)

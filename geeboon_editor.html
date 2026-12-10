@@ -1079,7 +1079,9 @@
   // The preview code enables Save when a valid package can be built; Send follows it.
   new MutationObserver(syncSend).observe(download, {attributes: true, attributeFilter: ["disabled"]});
 
-  const systemName = /Mac/i.test(navigator.platform) ? "Mac" : /Win/i.test(navigator.platform) ? "Windows" : "computer";
+  const sendingNote = /Win/i.test(navigator.platform)
+    ? "Copying the firmware onto the station's drive…"
+    : `Enter your ${/Mac/i.test(navigator.platform) ? "Mac " : ""}password in the dialog that appears. The editor then writes the firmware to the station.`;
 
   async function checkStation() {
     clearTimeout(stationTimer);
@@ -1109,7 +1111,7 @@
     panel.hidden = false;
     panel.className = "send-result";
     byId("send-guide").hidden = true;
-    byId("send-summary").textContent = `Enter your ${systemName} password in the dialog that appears. The editor then writes the firmware to the station.`;
+    byId("send-summary").textContent = sendingNote;
     try {
       const reply = await fetch("/send", {
         method: "POST",

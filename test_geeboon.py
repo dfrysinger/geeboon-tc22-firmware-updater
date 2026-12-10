@@ -90,7 +90,7 @@ class DeviceTests(unittest.TestCase):
                 patch.object(sys, "argv", argv),
                 patch.object(flash, "read_regular", return_value=package),
                 patch.object(flash, "digest", return_value=replay.REFERENCE_SHA256),
-                patch.object(flash, "identify", return_value=(("disk9", 1), {})),
+                patch.object(flash, "identify", return_value=(("disk9", 1), {})), patch.object(flash.sys, "platform", "darwin"),
                 patch.object(flash, "check_mounted"),
                 patch.object(flash, "open_media", return_value=123),
                 patch.object(flash, "snapshot", return_value=image),
@@ -136,7 +136,7 @@ class DeviceTests(unittest.TestCase):
                 patch.object(flash, "read_regular", return_value=bytes(371200)),
                 patch.object(flash, "parse_base", return_value=(bytes(369152), version)),
                 patch("geeboon_preview.verify_layout", side_effect=ValueError("found 0 candidates")),
-                patch.object(flash, "identify", return_value=(("disk9", 1), {})),
+                patch.object(flash, "identify", return_value=(("disk9", 1), {})), patch.object(flash.sys, "platform", "darwin"),
                 patch.object(flash, "check_mounted"),
                 patch.object(flash, "open_media", return_value=123),
                 patch.object(flash, "snapshot", return_value=image),
@@ -179,6 +179,95 @@ class DeviceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "short write 1"):
                 flash.flash(identity, image, plan)
             writer.assert_called_once()
+
+
+def fake_sysfs(root, name="sdb", vendor="0484", product="5722", serial="GEEBOON", size="1024", block="2048"):
+    """A minimal /sys tree for one USB mass-storage disk."""
+    usb = root / "devices/pci0000:00/usb1/1-2"
+    scsi = usb / "1-2:1.0/host3/target3:0:0/3:0:0:0"
+    scsi.mkdir(parents=True)
+    for attribute, value in (("idVendor", vendor), ("idProduct", product), ("serial", serial),
+                             ("busnum", "1"), ("devnum", "7")):
+        (usb / attribute).write_text(value + "\n")
+    disk = root / "block" / name
+    (disk / "queue").mkdir(parents=True)
+    (disk / "device").symlink_to(scsi)
+    for attribute, value in (("size", size), ("queue/logical_block_size", block), ("removable", "1"),
+                             ("ro", "0"), ("dev", "8:16")):
+        (disk / attribute).write_text(value + "\n")
+    return disk
+
+
+def block_device(path):
+    import os
+    import stat
+    from types import SimpleNamespace
+
+    return SimpleNamespace(st_mode=stat.S_IFBLK | 0o660, st_rdev=os.makedev(8, 16))
+
+
+@unittest.skipIf(sys.platform == "win32", "uses symlinks and Unix device numbers")
+class LinuxTests(unittest.TestCase):
+    def test_finds_the_station_by_usb_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fake_sysfs(root)
+            identity, info = flash.linux_identify(root, Path("/dev"), block_device)
+        self.assertEqual(identity[0], "sdb")
+        self.assertEqual(info["device"], "/dev/sdb")
+
+    def test_ignores_other_usb_disks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fake_sysfs(root, product="1234")
+            with self.assertRaisesRegex(ValueError, "found 0"):
+                flash.linux_identify(root, Path("/dev"), block_device)
+
+    def test_rejects_unexpected_geometry_and_partitions(self):
+        for change, field in (({"size": "2048"}, "size"), ({"block": "512"}, "logical_block_size")):
+            with tempfile.TemporaryDirectory() as directory:
+                fake_sysfs(Path(directory), **change)
+                with self.assertRaisesRegex(ValueError, field):
+                    flash.linux_identify(Path(directory), Path("/dev"), block_device)
+        with tempfile.TemporaryDirectory() as directory:
+            disk = fake_sysfs(Path(directory))
+            (disk / "sdb1").mkdir()
+            (disk / "sdb1/partition").write_text("1\n")
+            with self.assertRaisesRegex(ValueError, "partitions"):
+                flash.linux_identify(Path(directory), Path("/dev"), block_device)
+
+    def test_reads_mount_points_from_mountinfo(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as directory:
+            mountinfo = Path(directory) / "mountinfo"
+            mountinfo.write_text(
+                "36 25 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n"
+                "90 36 8:16 / /media/me/GEEBOON-MSD rw,nosuid - vfat /dev/sdb rw\n"
+                "91 36 8:16 / /mnt/with\\040space rw - vfat /dev/sdb rw\n"
+            )
+            self.assertEqual(flash.linux_mounts(os.makedev(8, 16), mountinfo),
+                             ["/media/me/GEEBOON-MSD", "/mnt/with space"])
+
+
+class WindowsTests(unittest.TestCase):
+    def test_needs_a_fresh_update_session(self):
+        with patch.object(flash.os, "listdir", return_value=["READY.TXT", "System Volume Information"]):
+            flash.windows_check_clean("E:\\")
+        with patch.object(flash.os, "listdir", return_value=["READY.TXT", "THEME.GBN"]):
+            with self.assertRaisesRegex(ValueError, "fresh update session"):
+                flash.windows_check_clean("E:\\")
+
+    @unittest.skipUnless(sys.platform == "win32", "calls the Windows copy API")
+    def test_copies_the_package_onto_the_drive(self):
+        with tempfile.TemporaryDirectory() as drive, tempfile.TemporaryDirectory() as source:
+            (Path(drive) / "READY.TXT").write_text("ready")
+            package = Path(source) / "theme.gbn"
+            package.write_bytes(b"\x5a" * 5000)
+            flash.windows_copy(drive + "\\", package)
+            self.assertEqual((Path(drive) / "theme.gbn").read_bytes(), package.read_bytes())
+            with self.assertRaisesRegex(ValueError, "fresh update session"):
+                flash.windows_copy(drive + "\\", package)  # never overwrites or stacks packages
 
 
 def make_zip(files):
@@ -237,6 +326,21 @@ class DropTests(unittest.TestCase):
         data = make_zip({"huge.bin": b"\x00" * (editor.MAX_FIRMWARE + 1)})
         with self.assertRaisesRegex(ValueError, "no TC22/HC24 firmware inside"):
             editor.unpack_firmware(data, "x.zip")
+
+    def test_each_system_runs_the_flasher_with_the_rights_it_needs(self):
+        flasher, path = Path("/x/geeboon_flash.py"), Path("/t/theme.gbn")
+        with patch.object(editor.sys, "platform", "darwin"):
+            self.assertEqual(editor.flasher_command(flasher, path)[0], "/usr/bin/osascript")
+        with patch.object(editor.sys, "platform", "win32"):
+            self.assertEqual(editor.flasher_command(flasher, path)[1:],
+                             ["-B", str(flasher), "--write", str(path)])
+        with patch.object(editor.sys, "platform", "linux"), \
+                patch.object(editor.shutil, "which", return_value="/usr/bin/pkexec"):
+            self.assertEqual(editor.flasher_command(flasher, path)[0], "/usr/bin/pkexec")
+        with patch.object(editor.sys, "platform", "linux"), \
+                patch.object(editor.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(ValueError, "pkexec"):
+                editor.flasher_command(flasher, path)
 
     def test_a_broken_zip_is_refused(self):
         with self.assertRaisesRegex(ValueError, "not a readable zip"):

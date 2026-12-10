@@ -6,7 +6,9 @@ import base64
 import io
 import json
 import math
+import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -266,23 +268,24 @@ class Firmware:
         }
 
 
-# Finding and writing the station uses macOS tools (ioreg, diskutil, raw /dev/rdisk,
-# the administrator dialog). Other systems can still customize and save.
 SEND_UNSUPPORTED = (
-    "Sending from this tool works on macOS for now. Use Save file, then copy the "
+    "Sending from this tool works on macOS, Linux and Windows. Use Save file, then copy the "
     "file onto the station's GEEBOON-MSD drive (see the README)."
 )
 
 
+def send_supported():
+    return sys.platform in ("darwin", "win32") or sys.platform.startswith("linux")
+
+
 def station_status():
     """Whether exactly one Geeboon station in USB update mode is attached. Never writes."""
-    if sys.platform != "darwin":
+    if not send_supported():
         return {"connected": False, "unsupported": True, "problem": SEND_UNSUPPORTED}
     import geeboon_flash
 
     try:
-        _, info = geeboon_flash.identify()
-        geeboon_flash.check_mounted(info)
+        geeboon_flash.station_check()
     except ValueError as error:
         if "found 0" in str(error):
             return {"connected": False}
@@ -294,17 +297,10 @@ def station_status():
     return {"connected": True}
 
 
-def send_to_station(package):
-    """Write a theme package to the station via geeboon_flash.py, as administrator.
-
-    macOS shows its own password dialog. Returns a dict describing the outcome.
-    """
-    if sys.platform != "darwin":
-        return {"ok": False, "error": SEND_UNSUPPORTED}
-    flasher = Path(__file__).with_name("geeboon_flash.py")
-    with tempfile.TemporaryDirectory(prefix="geeboon-send-") as directory:
-        path = Path(directory) / "theme.gbn"
-        path.write_bytes(package)
+def flasher_command(flasher, path):
+    """The command that runs the flasher with the rights it needs on this system."""
+    if sys.platform == "darwin":
+        # macOS shows its own administrator dialog.
         script = [
             "on run argv",
             'do shell script (quoted form of item 1 of argv) & " -B " & (quoted form of item 2 of argv)'
@@ -315,17 +311,44 @@ def send_to_station(package):
         args = ["/usr/bin/osascript"]
         for line in script:
             args += ["-e", line]
+        return args + [sys.executable, str(flasher), str(path)]
+    if sys.platform == "win32":
+        # A plain file copy onto the drive, as File Explorer does; no elevation needed.
+        return [sys.executable, "-B", str(flasher), "--write", str(path)]
+    # Linux: polkit asks for the password (a desktop dialog, or the terminal without one).
+    pkexec = shutil.which("pkexec")
+    if pkexec is None:
+        raise ValueError(f"pkexec (polkit) is not installed. Save the file and run: "
+                         f"sudo {sys.executable} {flasher} --write <file>")
+    return [pkexec, sys.executable, "-B", str(flasher), "--write", str(path)]
+
+
+def send_to_station(package):
+    """Write a theme package to the station via geeboon_flash.py. Returns a dict describing the outcome."""
+    if not send_supported():
+        return {"ok": False, "error": SEND_UNSUPPORTED}
+    flasher = Path(__file__).with_name("geeboon_flash.py")
+    with tempfile.TemporaryDirectory(prefix="geeboon-send-") as directory:
+        path = Path(directory) / "theme.gbn"
+        path.write_bytes(package)
+        os.chmod(directory, 0o755)  # the elevated flasher may run as another user
         try:
-            result = subprocess.run(args + [sys.executable, str(flasher), str(path)],
-                                    capture_output=True, text=True, timeout=600)
+            args = flasher_command(flasher, path)
+        except ValueError as error:
+            return {"ok": False, "error": str(error)}
+        try:
+            result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True, timeout=600)
         except subprocess.TimeoutExpired:
             return {"ok": False, "error": "Timed out waiting for the password dialog or the station."}
     output = result.stdout.strip()
     if result.returncode == 0:
         return {"ok": True, "output": output}
-    error = result.stderr.strip()
-    if "(-128)" in error:
+    error = result.stderr.strip() or output
+    if "(-128)" in error or (sys.platform.startswith("linux") and result.returncode == 126):
         return {"ok": False, "cancelled": True, "error": "Cancelled. Nothing was sent."}
+    if sys.platform.startswith("linux") and result.returncode == 127 and "geeboon_flash" not in error:
+        return {"ok": False, "error": "Couldn't get administrator rights (no polkit password prompt was available)."}
     # osascript wraps the script's output as "execution error: <output> (<code>)";
     # the flasher's reason is its last line, after its own name.
     error = re.sub(r"^\d+:\d+: execution error: ", "", error)
