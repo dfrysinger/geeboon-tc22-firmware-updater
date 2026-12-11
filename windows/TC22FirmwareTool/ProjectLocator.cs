@@ -10,6 +10,12 @@ internal static class ProjectLocator
             return RequireProject(overrideDirectory);
         }
 
+        var supportDirectory = Path.Combine(startDirectory, "Support");
+        if (IsProject(supportDirectory))
+        {
+            return supportDirectory;
+        }
+
         for (var directory = new DirectoryInfo(startDirectory);
              directory is not null;
              directory = directory.Parent)

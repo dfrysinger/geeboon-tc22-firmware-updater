@@ -32,10 +32,13 @@ Quit the app to stop the editor. It reopens the last firmware you chose. Without
 
 ## Quick start (Windows)
 
-1. Double-click **`Make Windows App.cmd`** once. It builds a self-contained **TC22 Firmware Tool.exe** in the **TC22 Firmware Tool** folder and selects it in File Explorer. Building requires the [.NET 8 SDK or newer](https://dotnet.microsoft.com/download); Windows 10 and 11 normally already include the WebView2 runtime used by the app.
-2. Open **TC22 Firmware Tool.exe**. It starts the existing Python editor without a console or browser window. The first launch creates `.venv` and installs the editor packages, so it can take a minute.
-3. Load a firmware zip, `.bin`, or `.gbn`, then customize, save, or send it exactly as described in the macOS steps above. **Send to station** keeps the app at normal user rights and asks for administrator permission only for the raw-device write.
-4. Close the app to stop its private editor server. `Geeboon Theme Editor.cmd` remains the browser-based recovery and development launcher.
+1. Download **TC22 Firmware Tool for Windows.zip**, right-click it, and choose **Extract All**. Open the extracted folder rather than running the app inside the zip.
+2. Open **TC22 Firmware Tool.exe**. The download contains only the app plus a **Support** folder; the files inside Support are internal and do not need to be opened. Windows may show **Windows protected your PC** because the app is not yet code-signed; choose **More info → Run anyway** only if you downloaded it from this repository.
+3. The first launch creates a private Python environment inside Support and installs the editor packages, so it can take a minute. Keep the loading window open.
+4. Load a firmware zip, `.bin`, or `.gbn`, then customize, save, or send it exactly as described in the macOS steps above. **Send to station** keeps the app at normal user rights and asks for administrator permission only for the raw-device write.
+5. Close the app to stop its private editor server.
+
+To build the downloadable zip from a source checkout, double-click **`Make Windows Release.cmd`**. This requires the [.NET 8 SDK or newer](https://dotnet.microsoft.com/download). **`Make Windows App.cmd`** remains the faster development build and leaves the executable beside the source files.
 
 The Windows app, direct raw-sector transfer, native file picker and Save As flow, startup-error display, and process cleanup were tested on this Windows machine. The raw transfer completed on a real TC22 with `UPDATA SUCCESS!`, a normal reboot, and the expected 1.31 theme.
 

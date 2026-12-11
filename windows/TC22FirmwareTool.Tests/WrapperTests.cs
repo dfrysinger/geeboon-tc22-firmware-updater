@@ -37,6 +37,17 @@ public sealed class WrapperTests
     }
 
     [Fact]
+    public void ProjectLocatorFindsReleaseSupportBesideTheApp()
+    {
+        using var directory = new TemporaryDirectory();
+        var support = Directory.CreateDirectory(Path.Combine(directory.Path, "Support"));
+        File.WriteAllText(Path.Combine(support.FullName, "geeboon_editor.py"), "");
+        File.WriteAllText(Path.Combine(support.FullName, "Geeboon Theme Editor.cmd"), "");
+
+        Assert.Equal(support.FullName, ProjectLocator.Find(directory.Path));
+    }
+
+    [Fact]
     public void EditorCommandIsHiddenAndDisablesTheBrowser()
     {
         using var directory = new TemporaryDirectory();
