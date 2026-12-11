@@ -219,9 +219,11 @@
   .station.connected::before { background: #5fd38d; box-shadow: 0 0 8px rgb(95 211 141 / 60%); }
   .station.problem { color: #ffcf8a; }
   .station.problem::before { background: #ffb347; }
-  /* Still settling (just plugged in, or installing): a small spinner instead of the dot. */
-  .station.waiting::before { width: 8px; height: 8px; background: none; border: 2px solid rgb(255 255 255 / 22%);
-                             border-top-color: #bfccd7; align-self: center; animation: spin 0.8s linear infinite; }
+  /* Just plugged in: a real spinner element replaces the dot (WebKit doesn't animate it on ::before). */
+  .station.waiting::before { display: none; }
+  .station-spinner { flex: none; width: 8px; height: 8px; border: 2px solid rgb(255 255 255 / 22%);
+                     border-top-color: #bfccd7; border-radius: 50%; align-self: center;
+                     animation: spin 0.8s linear infinite; }
   .send-result { width: min(480px, calc(100vw - 48px)); padding: 20px 22px 18px; border-radius: 12px;
                  border: 1px solid #495462; background: #141a21; color: #eef3f8; font-size: 14px;
                  box-shadow: 0 18px 50px rgb(0 0 0 / 55%); }
@@ -1093,9 +1095,9 @@
   // ---- Step 3: send to the station ----
   const sendButton = byId("send");
   let stationConnected = false, sending = false, stationTimer;
-  // After a successful send the station installs, then reboots: it drops off USB or reports
-  // a drive that isn't ready. That's expected, so for a few minutes it reads as progress, not a warning.
-  let installingUntil = 0, installLeft = false;
+  // After a successful send the station has installed and asks to be unplugged; meanwhile its
+  // drive reads as not ready. That's expected, so until it's unplugged the line says what to do.
+  let sentWaiting = false, sentLeft = false;
   // A station that was just plugged in reports problems for a few seconds (macOS hasn't
   // mounted it yet, say). A problem only shows as a warning once it has lasted this long.
   const PROBLEM_GRACE = 15000;
@@ -1130,6 +1132,20 @@
     if (writing) bar.style.width = `${100 * state.done / state.total}%`;
   }
 
+  // Only touches the line when something changed, so the spinner keeps turning across checks.
+  function showStation(line, kind, text) {
+    const className = "station" + (kind ? ` ${kind}` : "");
+    if (line.className === className && line.textContent === text) return;
+    line.className = className;
+    line.textContent = text;
+    if (kind === "waiting") {
+      const spinner = document.createElement("span");
+      spinner.className = "station-spinner";
+      spinner.setAttribute("aria-hidden", "true");
+      line.prepend(spinner);
+    }
+  }
+
   async function checkStation() {
     clearTimeout(stationTimer);
     if (!sending && !document.hidden) {
@@ -1137,20 +1153,18 @@
       try {
         const reply = await (await fetch("/station")).json();
         stationConnected = reply.connected;
-        const installing = !reply.connected && !reply.unsupported && Date.now() < installingUntil;
-        if (installing) installLeft = true;
-        if (reply.connected && installLeft) installingUntil = 0;  // back after installing
         const problem = reply.problem && !reply.unsupported;
-        problemSince = problem ? problemSince || Date.now() : 0;
-        const settling = problem && !installing && Date.now() - problemSince < PROBLEM_GRACE;
-        const [kind, text] = reply.connected ? ["connected", "Station connected and ready."]
-          : installing ? ["waiting", "Installing on the station. It disconnects while it does; watch its screen."]
+        if (sentWaiting && problem) sentLeft = true;
+        // Unplugged, or plugged back in ready after the station left USB mode: done waiting.
+        if (sentWaiting && ((!reply.connected && !reply.problem) || (reply.connected && sentLeft))) sentWaiting = false;
+        problemSince = problem && !sentWaiting ? problemSince || Date.now() : 0;
+        const settling = problem && !sentWaiting && Date.now() - problemSince < PROBLEM_GRACE;
+        const [kind, text] = sentWaiting ? ["", "Sent. Unplug the station once its screen says UPDATA SUCCESS."]
+          : reply.connected ? ["connected", "Station connected and ready."]
           : settling ? ["waiting", "Checking the station…"]
           : problem ? ["problem", reply.problem]
           : ["", reply.problem || "To send, plug the station's front USB-C port into this computer and wait for USB ON on its screen."];
-        const className = "station" + (kind ? ` ${kind}` : "");
-        if (line.className !== className) line.className = className;  // keeps the spinner turning
-        if (line.textContent !== text) line.textContent = text;
+        showStation(line, kind, text);
       } catch {
         stationConnected = false;
       }
@@ -1184,8 +1198,8 @@
       const result = state.result;
       byId("send-guide").hidden = true;
       if (result.ok) {
-        installingUntil = Date.now() + 5 * 60 * 1000;
-        installLeft = false;
+        sentWaiting = true;
+        sentLeft = false;
         panel.className = "send-result ok";
         byId("send-summary").innerHTML = "<strong>Sent.</strong> Now watch the station's screen.";
         byId("send-guide").hidden = false;
