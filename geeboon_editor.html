@@ -211,6 +211,8 @@
   .dropzone:hover, .dropzone.over { border-color: #9de8fa; background: #17212b; }
   .dropzone strong { font-size: 22px; color: #eef3f8; }
   .dropzone small { max-width: 34em; margin-top: 10px; color: #93a1ae; }
+  .dropzone small a { color: #9de8fa; text-underline-offset: 2px; }
+  .dropzone small a:hover { color: #eef3f8; }
   .dropzone input { position: absolute; opacity: 0; pointer-events: none; }
   .dropzone:focus-within { outline: 2px solid #9de8fa; outline-offset: 3px; }
   .drop-icon { font-size: 34px; color: #9de8fa; line-height: 1; }
@@ -264,7 +266,8 @@
     <strong>Drop the firmware here</strong>
     <span>or <u>choose a file</u></span>
     <small>The firmware zip as downloaded, the .bin inside it, or a theme (.gbn). Get firmware from
-      Geeboon's TC22 download page or the community firmware archive.</small>
+      <a href="https://geeboon.com/en/sys-pd/63.html" target="_blank" rel="noopener">Geeboon's TC22 download page</a>
+      or the <a href="https://github.com/pwunkz14/Geeboon-HC24-TC22-TA305-HA310-firmware" target="_blank" rel="noopener">community firmware archive</a>.</small>
   </label>
   <div class="checking" id="checking" hidden><div class="spinner"></div><span>Checking the firmware… builds this editor
     hasn't seen before take up to 20 seconds.</span></div>
