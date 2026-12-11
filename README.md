@@ -30,15 +30,25 @@ The Windows File Explorer transfer was also verified on the same station, using 
 
 Quit the app to stop the editor. It reopens the last firmware you chose. Without the app, `Geeboon Theme Editor.command` runs the same editor in your browser from Terminal (then Terminal needs Full Disk Access to send).
 
+## Quick start (Windows)
+
+1. Double-click **`Make Windows App.cmd`** once. It builds a self-contained **TC22 Firmware Tool.exe** in the **TC22 Firmware Tool** folder and selects it in File Explorer. Building requires the [.NET 8 SDK or newer](https://dotnet.microsoft.com/download); Windows 10 and 11 normally already include the WebView2 runtime used by the app.
+2. Open **TC22 Firmware Tool.exe**. It starts the existing Python editor without a console or browser window. The first launch creates `.venv` and installs the editor packages, so it can take a minute.
+3. Load a firmware zip, `.bin`, or `.gbn`, then customize, save, or send it exactly as described in the macOS steps above. **Send to station** keeps the app at normal user rights and asks for administrator permission only for the raw-device write.
+4. Close the app to stop its private editor server. `Geeboon Theme Editor.cmd` remains the browser-based recovery and development launcher.
+
+The Windows app, direct raw-sector transfer, native file picker and Save As flow, startup-error display, and process cleanup were tested on this Windows machine. The raw transfer completed on a real TC22 with `UPDATA SUCCESS!`, a normal reboot, and the expected 1.31 theme.
+
 **Linux:** run `./tc22-firmware-tool.sh --install` once to add **TC22 Firmware Tool** to your applications menu, then open it from there. The first run sets up Python in `.venv` (on Debian or Ubuntu this needs `sudo apt install python3-venv`); the editor then opens in your browser. Close its terminal window to quit.
 
 The Linux editor finds the station by its USB identity, unmounts it, and writes the same sectors in the same order as macOS, straight to the device (`O_DIRECT`). Your desktop asks for your password (polkit). Without `pkexec`, save the file and run `sudo python3 geeboon_flash.py --write file.gbn`. This was tested on a real station from Debian 12 (Xfce, in a UTM virtual machine with the station passed through over USB).
 
-**Windows:** double-click **`Geeboon Theme Editor.cmd`**, or run `py -3 geeboon_editor.py` after installing `unicorn` and Pillow. **Send to station** validates the exact Geeboon USB device, asks Windows for administrator permission, locks and dismounts the `GEEBOON-MSD` drive, and writes the same sectors in the same order as macOS and Linux straight to the disk. This raw-sector path is tested on a TC22 and completed with `UPDATA SUCCESS!`, a normal reboot, and the expected 1.31 theme. If you can't give administrator permission, or the send fails before writing, the result offers **Copy it by hand instead**: the editor stages `GEEBOON.GBN` locally and opens it and the station drive in File Explorer for you to drag across. That manual transfer is also tested on a TC22 and completed with `UPDATA SUCCESS!`.
+On Windows, **Send to station** validates the exact Geeboon USB device, asks Windows for administrator permission, locks and dismounts the `GEEBOON-MSD` drive, and writes the same sectors in the same order as macOS and Linux straight to the disk. If you can't give administrator permission, or the send fails before writing, the result offers **Copy it by hand instead**: the editor stages `GEEBOON.GBN` locally and opens it and the station drive in File Explorer for you to drag across. That manual transfer is also tested on a TC22 and completed with `UPDATA SUCCESS!`.
 
 ## Requirements
 
 - Python 3.9 or newer (the one macOS ships works). Pillow is needed only when replacing or extracting a background image; the editor also needs `unicorn`, which the launcher installs.
+- To build the local desktop wrapper: Apple's Command Line Tools on macOS, or the .NET 8 SDK or newer on Windows. The built Windows app is self-contained but still uses the project's Python environment for the editor.
 - For direct macOS updates: administrator authorization and a data-capable USB cable. A **USB-A–to–USB-C** cable worked on our station when USB-C–to–USB-C cables did not.
 - Stock firmware from the [Geeboon TC22 download page](https://geeboon.com/en/sys-pd/63.html). Extract the `.bin` from its archive. The verified 1.28 and 1.31 files are also listed in the [community firmware archive](https://github.com/pwunkz14/Geeboon-HC24-TC22-TA305-HA310-firmware).
 
@@ -153,7 +163,7 @@ The editor's **Send to station** writes the station's disk directly, replaying t
 
 To copy by hand instead (the hardware-proven path, needing no administrator rights):
 
-1. Double-click **`Geeboon Theme Editor.cmd`** and load the stock firmware zip, `.bin`, or an existing `.gbn`.
+1. Open **TC22 Firmware Tool.exe** and load the stock firmware zip, `.bin`, or an existing `.gbn`. Use `Geeboon Theme Editor.cmd` if you need the browser fallback.
 2. Connect the station's front USB-C port and wait for `USB ON`.
 3. Use **Copy it by hand instead** when the editor offers it, or **Save file**. The editor's version validates the USB device, stages the generated `GEEBOON.GBN` locally, selects it in one File Explorer window, and opens the verified `GEEBOON-MSD` drive in another.
 4. Drag `GEEBOON.GBN` into the `GEEBOON-MSD` window. Do not reconnect or retry while the station is showing progress.

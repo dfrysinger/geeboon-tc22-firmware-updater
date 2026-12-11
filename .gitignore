@@ -12,3 +12,6 @@ __pycache__/
 /preview.html
 .venv
 /TC22 Firmware Tool.app/
+/TC22 Firmware Tool/
+/windows/**/bin/
+/windows/**/obj/

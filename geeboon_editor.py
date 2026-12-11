@@ -9,6 +9,7 @@ import math
 import os
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -33,6 +34,17 @@ MAX_REQUEST = MAX_IMAGE * 4 // 3 + 4096
 MAX_FIRMWARE = 1024 * 1024
 MAX_UPLOAD = 16 * 1024 * 1024  # a downloaded zip can carry notes alongside the firmware
 MODES = ("fit", "fill", "stretch")
+
+
+class EditorHTTPServer(ThreadingHTTPServer):
+    """Keep the editor origin exclusive on Windows, where SO_REUSEADDR is unsafe."""
+
+    allow_reuse_address = sys.platform != "win32"
+
+    def server_bind(self):
+        if sys.platform == "win32":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 # The fifth palette slot ("warning") is never read by any known build (1.22-1.31): tracing the
 # renderer on every screen and scanning the code found no use. The editor leaves it
 # at the base package's value instead of offering a control that changes nothing.
@@ -480,7 +492,7 @@ def send_to_station(package, progress=lambda stage, done, total: None):
     return {"ok": False, "error": error}
 
 
-def serve(firmware, port, open_browser=True):
+def serve(firmware, port, open_browser=True, wrapper_token=None):
     from PIL import Image
     from unicorn import UcError
 
@@ -524,6 +536,8 @@ def serve(firmware, port, open_browser=True):
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            if wrapper_token:
+                self.send_header("X-TC22-Wrapper-Token", wrapper_token)
             self.end_headers()
             self.wfile.write(data)
 
@@ -624,7 +638,7 @@ def serve(firmware, port, open_browser=True):
     try:
         # Threaded: a browser or web view may hold an idle connection open, which would
         # otherwise stall every other request until it times out.
-        with ThreadingHTTPServer(("127.0.0.1", port), Editor) as server:
+        with EditorHTTPServer(("127.0.0.1", port), Editor) as server:
             url = f"http://127.0.0.1:{server.server_port}/"
             print(f"Open {url} — Ctrl+C to stop", flush=True)
             if open_browser:
@@ -644,13 +658,19 @@ def main():
                         help="stock TC22/HC24 BIN or GBN; omit to choose one in the browser")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true", help="don't open the editor in a browser")
+    parser.add_argument("--wrapper-token", help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
         firmware = None
         if args.package:
             _, base, version = supported_package(args.package)
             firmware = Firmware(base, version, args.package.name)
-        serve(firmware, args.port, open_browser=not args.no_browser)
+        serve(
+            firmware,
+            args.port,
+            open_browser=not args.no_browser,
+            wrapper_token=args.wrapper_token,
+        )
     except ImportError:
         parser.exit(1, "Install the editor dependencies: python3 -m pip install unicorn Pillow\n")
     except (OSError, ValueError) as error:

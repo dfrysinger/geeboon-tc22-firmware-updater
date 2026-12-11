@@ -709,6 +709,15 @@ class DropTests(unittest.TestCase):
     def test_a_bare_file_passes_through(self):
         self.assertEqual(editor.unpack_firmware(b"\x00" * 16, "a.bin"), (b"\x00" * 16, "a.bin"))
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows listener exclusivity")
+    def test_windows_editor_listener_is_exclusive(self):
+        with editor.EditorHTTPServer(
+            ("127.0.0.1", 0), editor.BaseHTTPRequestHandler
+        ) as server, editor.socket.socket() as other:
+            other.setsockopt(editor.socket.SOL_SOCKET, editor.socket.SO_REUSEADDR, 1)
+            with self.assertRaises(OSError):
+                other.bind(server.server_address)
+
     def test_the_download_zip_yields_its_bin(self):
         firmware = b"\x01" * 4096
         data = make_zip({
