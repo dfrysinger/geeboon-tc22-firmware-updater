@@ -5,8 +5,8 @@ Build custom Geeboon `.gbn` themes and update a TC22 from macOS, Linux, or Windo
 | Tool | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | `geeboon_theme.py`: build and inspect themes | Tested | Portable Python; not validated here | Portable Python; not validated here |
-| `geeboon_editor.py`: customize, preview, transfer | Tested on a TC22 | Send not yet tried on a station; the guided File Explorer fallback is tested on a TC22 | Tested on a TC22 (Debian 12) |
-| `geeboon_flash.py`: live firmware and theme transfer | Tested on a TC22 | Written; not yet tried on a station | Tested on a TC22 (Debian 12) |
+| `geeboon_editor.py`: customize, preview, transfer | Tested on a TC22 | Tested on a TC22; the guided File Explorer fallback is also tested | Tested on a TC22 (Debian 12) |
+| `geeboon_flash.py`: live firmware and theme transfer | Tested on a TC22 | Tested on a TC22 | Tested on a TC22 (Debian 12) |
 | `geeboon_replay_image.py`: offline capture replay | Tested | Portable Python; not validated here | Portable Python; not validated here |
 
 The Windows File Explorer transfer was also verified on the same station, using a stock `.bin` and a custom `.gbn`. The TC22/HC24 firmware family is recognized by the theme tool, but hardware testing was on a **TC22 only**.
@@ -34,7 +34,7 @@ Quit the app to stop the editor. It reopens the last firmware you chose. Without
 
 The Linux editor finds the station by its USB identity, unmounts it, and writes the same sectors in the same order as macOS, straight to the device (`O_DIRECT`). Your desktop asks for your password (polkit). Without `pkexec`, save the file and run `sudo python3 geeboon_flash.py --write file.gbn`. This was tested on a real station from Debian 12 (Xfce, in a UTM virtual machine with the station passed through over USB).
 
-**Windows:** double-click **`Geeboon Theme Editor.cmd`**, or run `py -3 geeboon_editor.py` after installing `unicorn` and Pillow. **Send to station** validates the exact Geeboon USB device, asks Windows for administrator permission, locks and dismounts the `GEEBOON-MSD` drive, and writes the same sectors in the same order as macOS and Linux straight to the disk. It has not yet been tried on a real station. If you can't give administrator permission, or the send fails before writing, the result offers **Copy it by hand instead**: the editor stages `GEEBOON.GBN` locally and opens it and the station drive in File Explorer for you to drag across. That manual transfer is tested on a TC22 and completed with `UPDATA SUCCESS!`.
+**Windows:** double-click **`Geeboon Theme Editor.cmd`**, or run `py -3 geeboon_editor.py` after installing `unicorn` and Pillow. **Send to station** validates the exact Geeboon USB device, asks Windows for administrator permission, locks and dismounts the `GEEBOON-MSD` drive, and writes the same sectors in the same order as macOS and Linux straight to the disk. This raw-sector path is tested on a TC22 and completed with `UPDATA SUCCESS!`, a normal reboot, and the expected 1.31 theme. If you can't give administrator permission, or the send fails before writing, the result offers **Copy it by hand instead**: the editor stages `GEEBOON.GBN` locally and opens it and the station drive in File Explorer for you to drag across. That manual transfer is also tested on a TC22 and completed with `UPDATA SUCCESS!`.
 
 ## Requirements
 
