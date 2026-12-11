@@ -5,7 +5,8 @@ Build custom Geeboon `.gbn` themes and update a TC22 directly from macOS. Themes
 | Tool | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | `geeboon_theme.py`: build and inspect themes | Tested | Portable Python; not validated here | Portable Python; not validated here |
-| `geeboon_flash.py`: live firmware and theme transfer | Tested on a TC22 | macOS-specific; use File Explorer instead | macOS-specific; no tested live transfer |
+| `geeboon_editor.py`: customize, preview, send | Tested on a TC22 | Tests pass in CI; send not yet tried on a station | Tested on a TC22 (Debian 12) |
+| `geeboon_flash.py`: live firmware and theme transfer | Tested on a TC22 | Copies to the drive; not yet tried on a station | Tested on a TC22 (Debian 12) |
 | `geeboon_replay_image.py`: offline capture replay | Tested | Portable Python; not validated here | Portable Python; not validated here |
 
 The Windows File Explorer transfer was also verified on the same station, using a stock `.bin` and a custom `.gbn`. The TC22/HC24 firmware family is recognized by the theme tool, but hardware testing was on a **TC22 only**.
@@ -29,9 +30,13 @@ The Windows File Explorer transfer was also verified on the same station, using 
 
 Quit the app to stop the editor. It reopens the last firmware you chose. Without the app, `Geeboon Theme Editor.command` runs the same editor in your browser from Terminal (then Terminal needs Full Disk Access to send).
 
-**Linux and Windows:** run `python3 geeboon_editor.py` (after `pip install unicorn Pillow`). Everything above works, including **Send to station**:
+**Linux:** run `./tc22-firmware-tool.sh --install` once to add **TC22 Firmware Tool** to your applications menu, then open it from there. The first run sets up Python in `.venv` (on Debian or Ubuntu this needs `sudo apt install python3-venv`); the editor then opens in your browser. Close its terminal window to quit.
 
-- **Linux** finds the station by its USB identity, unmounts it, and writes the same sectors in the same order as macOS, straight to the device (`O_DIRECT`). Your desktop asks for your password (polkit). Without `pkexec`, save the file and run `sudo python3 geeboon_flash.py --write file.gbn`. The write path is tested on a 2048-byte-sector loop device; it has not yet been tried on a real station.
+**Windows:** run `python geeboon_editor.py` (after `pip install unicorn Pillow`).
+
+Everything above works on both, including **Send to station**:
+
+- **Linux** finds the station by its USB identity, unmounts it, and writes the same sectors in the same order as macOS, straight to the device (`O_DIRECT`). Your desktop asks for your password (polkit). Without `pkexec`, save the file and run `sudo python3 geeboon_flash.py --write file.gbn`. Sent to a real station from Debian 12 (Xfce, in a UTM virtual machine with the station passed through over USB).
 - **Windows** copies the file onto the `GEEBOON-MSD` drive with the same Windows copy File Explorer uses, which is the transfer the macOS and Linux write order replays. No administrator rights are needed. Not yet tried on a real station.
 
 ## Requirements
