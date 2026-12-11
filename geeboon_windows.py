@@ -418,7 +418,9 @@ def clear_staged_package(directory):
 
 
 def _station_root(station):
-    return Path(station.volume_path)
+    # A plain string: Path() drops the trailing backslash, and without it the
+    # volume GUID path names the volume device rather than its root folder.
+    return station.volume_path
 
 
 def _station_update_files(root):
@@ -432,7 +434,7 @@ def _station_update_files(root):
 
 def _ensure_staging_directory(directory, station):
     path = Path(directory).resolve(strict=False)
-    if not re.fullmatch(r"[A-Za-z]:", path.drive):
+    if sys.platform == "win32" and not re.fullmatch(r"[A-Za-z]:", path.drive):
         raise ValueError("The Windows staging folder is not on a local drive.")
     if path.drive.casefold() == f"{station.drive_letter}:".casefold():
         raise ValueError(
