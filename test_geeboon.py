@@ -213,6 +213,7 @@ def block_device(path):
     return SimpleNamespace(st_mode=stat.S_IFBLK | 0o660, st_rdev=os.makedev(8, 16))
 
 
+@unittest.skipIf(sys.platform == "win32", "macOS disk code (os.pread)")
 class AuthopenTests(unittest.TestCase):
     """macOS without root: unmount, open via authopen, then write. All faked here."""
 
