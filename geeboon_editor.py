@@ -318,17 +318,19 @@ def station_status():
     if sys.platform == "win32":
         import geeboon_windows
 
+        # "manual": File Explorer is the fallback when sending isn't possible.
         try:
             geeboon_windows.discover()
         except geeboon_windows.NoStation:
-            return {"connected": False, "action": "prepare"}
+            return {"connected": False, "action": "send", "manual": True}
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             return {
                 "connected": False,
-                "action": "prepare",
+                "action": "send",
+                "manual": True,
                 "problem": f"The station is connected but not ready: {error}",
             }
-        return {"connected": True, "action": "prepare"}
+        return {"connected": True, "action": "send", "manual": True}
     if not send_supported():
         return {
             "connected": False,
@@ -370,7 +372,8 @@ def flasher_command(flasher, path):
         # shows the password dialog; see geeboon_flash.authopen for why not sudo.
         return [sys.executable, "-B", str(flasher), "--write", str(path)]
     if sys.platform == "win32":
-        raise ValueError("Windows uses the guided File Explorer transfer")
+        # The flasher runs itself again as administrator (the Windows permission prompt).
+        return [sys.executable, "-B", str(flasher), "--write", str(path)]
     # Linux: polkit asks for the password (a desktop dialog, or the terminal without one).
     pkexec = shutil.which("pkexec")
     if pkexec is None:
@@ -394,37 +397,35 @@ def send_stage(line):
     return None
 
 
-def send_to_station(package, progress=lambda stage, done, total: None,
-                    windows_transfer_directory=None):
-    """Run the verified platform action for one theme package.
+def prepare_manual_transfer(package, directory, progress=lambda stage, done, total: None):
+    """Windows fallback: stage the package locally and open two File Explorer views to drag between."""
+    import geeboon_windows
 
-    macOS and Linux deliver it. Windows stages it locally and opens two Explorer views.
-    progress(stage, done, total) is called as the action reports each step.
-    """
-    if sys.platform == "win32":
-        import geeboon_windows
-
-        progress("station", 0, 0)
-        try:
-            source, root = geeboon_windows.prepare_transfer(
-                package, windows_transfer_directory
-            )
-        except geeboon_windows.NoStation:
-            return {
-                "ok": False,
-                "error": (
-                    "The station isn't connected. Plug it in and wait for USB ON, "
-                    "then open the transfer folders again."
-                ),
-            }
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            return {"ok": False, "error": str(error)}
+    progress("station", 0, 0)
+    try:
+        source, root = geeboon_windows.prepare_transfer(package, directory)
+    except geeboon_windows.NoStation:
         return {
-            "ok": True,
-            "prepared": True,
-            "package": str(source),
-            "station": str(root),
+            "ok": False,
+            "error": (
+                "The station isn't connected. Plug it in and wait for USB ON, "
+                "then open the transfer folders again."
+            ),
         }
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return {"ok": False, "error": str(error)}
+    return {
+        "ok": True,
+        "prepared": True,
+        "package": str(source),
+        "station": str(root),
+    }
+
+
+def send_to_station(package, progress=lambda stage, done, total: None):
+    """Write a theme package to the station via geeboon_flash.py. Returns a dict describing the outcome.
+
+    progress(stage, done, total) is called as the flasher reports each step."""
     if not send_supported():
         return {"ok": False, "error": SEND_UNSUPPORTED}
     flasher = Path(__file__).with_name("geeboon_flash.py")
@@ -498,14 +499,17 @@ def serve(firmware, port, open_browser=True):
     sending = {"running": False, "stage": None, "done": 0, "total": 0, "result": None}
     send_lock = threading.Lock()
 
-    def run_send(package):
+    def run_send(package, manual):
         def progress(stage, done, total):
             sending.update(stage=stage, done=done, total=total)
 
         try:
-            result = send_to_station(
-                package, progress, current["windows_transfer_directory"]
-            )
+            if manual:
+                result = prepare_manual_transfer(
+                    package, current["windows_transfer_directory"], progress
+                )
+            else:
+                result = send_to_station(package, progress)
         except Exception as error:  # report, never leave the page waiting
             result = {"ok": False, "error": f"unexpected error: {error}"}
         print("Send:", "ok" if result["ok"] else result["error"], flush=True)
@@ -547,7 +551,7 @@ def serve(firmware, port, open_browser=True):
             if not self.valid_host() or self.headers.get("Origin") not in (None, origin):
                 self.send_error(403)
                 return
-            if self.path not in ("/load", "/preview", "/export", "/send"):
+            if self.path not in ("/load", "/preview", "/export", "/send", "/prepare"):
                 self.send_error(404)
                 return
             expected = "application/octet-stream" if self.path == "/load" else "application/json"
@@ -572,7 +576,9 @@ def serve(firmware, port, open_browser=True):
                     raise ValueError("choose a firmware file first")
                 if not 0 < length <= MAX_REQUEST:
                     raise ValueError("upload is empty or exceeds 8 MiB")
-                if self.path == "/send":
+                if self.path == "/prepare" and sys.platform != "win32":
+                    raise ValueError("the File Explorer transfer is only for Windows")
+                if self.path in ("/send", "/prepare"):
                     with send_lock:
                         if sending["running"]:
                             raise ValueError("a send is already in progress")
@@ -580,7 +586,7 @@ def serve(firmware, port, open_browser=True):
                             running=True, stage="checking", done=0, total=0
                         )
                     send_reserved = True
-                    if sys.platform == "win32":
+                    if self.path == "/prepare":
                         import geeboon_windows
 
                         geeboon_windows.clear_staged_package(
@@ -591,13 +597,13 @@ def serve(firmware, port, open_browser=True):
                     raise ValueError("this firmware has no such screen")
                 if self.path == "/export":
                     self.reply(200, "application/octet-stream", make_gbn(payload))
-                elif self.path == "/send":
+                elif self.path in ("/send", "/prepare"):
                     package = make_gbn(payload)
                     previous_result = sending["result"]
                     sending["result"] = None
                     try:
                         threading.Thread(
-                            target=run_send, args=(package,), daemon=True
+                            target=run_send, args=(package, self.path == "/prepare"), daemon=True
                         ).start()
                     except RuntimeError as error:
                         sending["result"] = previous_result

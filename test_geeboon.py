@@ -747,9 +747,8 @@ class DropTests(unittest.TestCase):
         flasher, path = Path("/x/geeboon_flash.py"), Path("/t/theme.gbn")
         with patch.object(editor.sys, "platform", "darwin"):
             self.assertEqual(editor.flasher_command(flasher, path)[1:], ["-B", str(flasher), "--write", str(path)])
-        with patch.object(editor.sys, "platform", "win32"):
-            with self.assertRaisesRegex(ValueError, "guided File Explorer"):
-                editor.flasher_command(flasher, path)
+        with patch.object(editor.sys, "platform", "win32"):  # the flasher elevates itself
+            self.assertEqual(editor.flasher_command(flasher, path)[1:], ["-B", str(flasher), "--write", str(path)])
         with patch.object(editor.sys, "platform", "linux"), \
                 patch.object(editor.shutil, "which", return_value="/usr/bin/pkexec"):
             self.assertEqual(editor.flasher_command(flasher, path)[0], "/usr/bin/pkexec")
@@ -763,6 +762,8 @@ class DropTests(unittest.TestCase):
             "Theme package embeds TC22/HC24 firmware 1.31": ("station", 0, 0),
             "Verified GEEBOON-MSD on /dev/disk6 (USB 0484:5722, 512 KiB)": ("station", 0, 0),
             "Waiting for authorization (password dialog)": ("password", 0, 0),
+            "Waiting for authorization (Windows permission prompt)": ("password", 0, 0),
+            "Unmounting GEEBOON-MSD": ("station", 0, 0),
             "Validated 13 ordered writes against the live media snapshot": ("writing", 0, 13),
             "Write 6/13: sector 84, 65536 bytes": ("writing", 6, 13),
             "Package SHA-256: abc": None,
@@ -774,7 +775,7 @@ class DropTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not a readable zip"):
             editor.unpack_firmware(b"PK\x03\x04garbage", "x.zip")
 
-    def test_windows_status_and_action_route_to_guided_transfer(self):
+    def test_windows_sends_and_offers_the_guided_transfer_as_fallback(self):
         station = windows.Station("usb", "disk", 1, "E", "volume")
         package = b"theme"
         with tempfile.TemporaryDirectory() as directory:
@@ -789,11 +790,9 @@ class DropTests(unittest.TestCase):
             ):
                 self.assertEqual(
                     editor.station_status(),
-                    {"connected": True, "action": "prepare"},
+                    {"connected": True, "action": "send", "manual": True},
                 )
-                result = editor.send_to_station(
-                    package, windows_transfer_directory=directory
-                )
+                result = editor.prepare_manual_transfer(package, directory)
         self.assertTrue(result["ok"])
         self.assertTrue(result["prepared"])
         prepare.assert_called_once_with(package, directory)
@@ -815,12 +814,152 @@ class DropTests(unittest.TestCase):
         self.assertLess(handler.index("clear_staged_package"),
                         handler.index("apply_edits"))
         reservation = handler[
-            handler.index("if self.path == \"/send\":"):
+            handler.index("if self.path in (\"/send\", \"/prepare\"):"):
             handler.index("payload, state = apply_edits")
         ]
         self.assertNotIn("result=None", reservation.replace(" ", ""))
         self.assertIn('previous_result = sending["result"]', handler)
         self.assertIn('sending["result"] = previous_result', handler)
+
+
+class FakeDisk:
+    """Stands in for Win32Disk, recording every call."""
+
+    def __init__(self, locks=(True,), number=1, length=replay.IMAGE_SIZE, fail_write=None):
+        self.calls, self.locks = [], list(locks)
+        self.number, self.length, self.fail_write = number, length, fail_write
+
+    def open_volume(self, path):
+        self.calls.append(("open_volume", path))
+        return "volume"
+
+    def device_number(self, handle):
+        self.calls.append(("number", handle))
+        return self.number
+
+    def lock(self, handle):
+        self.calls.append(("lock",))
+        return self.locks.pop(0) if self.locks else False
+
+    def dismount(self, handle):
+        self.calls.append(("dismount",))
+
+    def unlock(self, handle):
+        self.calls.append(("unlock",))
+
+    def open_disk(self, number):
+        self.calls.append(("open_disk", number))
+        return "disk"
+
+    def disk_length(self, handle):
+        return self.length
+
+    def read(self, handle, size):
+        self.calls.append(("read", size))
+        return b"image"
+
+    def write_at(self, handle, offset, data):
+        self.calls.append(("write", offset, len(data)))
+        if offset == self.fail_write:
+            raise OSError("The device is not ready")
+
+    def close(self, handle):
+        self.calls.append(("close", handle))
+
+
+class WindowsRawTransferTests(unittest.TestCase):
+    station = windows.Station("usb", "disk", 1, "E", "\\\\?\\Volume{b11a3962-df7b-11f1-a3da-f42679811671}\\")
+    plan = [(2, b"a" * replay.SECTOR), (52, b"b" * replay.CHUNK_SIZE)]
+
+    def run_flash(self, api, write=True):
+        seen = []
+
+        def build_plan(baseline):
+            seen.append(baseline)
+            return self.plan
+
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            windows.raw_flash(self.station, build_plan, write, api=api, sleep=lambda _: None)
+        return seen, output.getvalue()
+
+    def test_writes_the_plan_in_order_with_the_volume_locked_and_dismounted(self):
+        api = FakeDisk()
+        seen, output = self.run_flash(api)
+        self.assertEqual(seen, [b"image"])
+        self.assertEqual(api.calls, [
+            ("open_volume", self.station.volume_path), ("number", "volume"), ("lock",), ("dismount",),
+            ("open_disk", 1), ("number", "disk"), ("read", replay.IMAGE_SIZE),
+            ("write", 2 * replay.SECTOR, replay.SECTOR), ("write", 52 * replay.SECTOR, replay.CHUNK_SIZE),
+            ("close", "disk"), ("unlock",), ("close", "volume"),
+        ])
+        self.assertIn("Write 2/2: sector 52", output)
+        self.assertIn("UPDATA SUCCESS", output)
+
+    def test_read_only_run_writes_nothing(self):
+        api = FakeDisk()
+        self.run_flash(api, write=False)
+        self.assertFalse([call for call in api.calls if call[0] == "write"])
+
+    def test_a_volume_on_another_disk_is_refused_before_opening_any_disk(self):
+        api = FakeDisk(number=2)
+        with self.assertRaisesRegex(ValueError, "not on the validated disk"):
+            self.run_flash(api)
+        self.assertNotIn(("open_disk", 1), api.calls)
+        self.assertEqual(api.calls[-1], ("close", "volume"))
+
+    def test_an_open_drive_is_dismounted_and_then_locked(self):
+        api = FakeDisk(locks=[False] * windows.LOCK_ATTEMPTS + [True])
+        self.run_flash(api)
+        first_dismount = api.calls.index(("dismount",))
+        self.assertEqual(api.calls[first_dismount + 1], ("lock",))
+        self.assertIn(("write", 2 * replay.SECTOR, replay.SECTOR), api.calls)
+
+    def test_a_drive_that_never_locks_is_not_written(self):
+        api = FakeDisk(locks=[])
+        with self.assertRaisesRegex(ValueError, "would not release"):
+            self.run_flash(api)
+        self.assertNotIn(("open_disk", 1), api.calls)
+
+    def test_a_disk_of_the_wrong_size_is_not_read(self):
+        api = FakeDisk(length=4 * 1024 * 1024)
+        with self.assertRaisesRegex(ValueError, "identity changed"):
+            self.run_flash(api)
+        self.assertNotIn(("read", replay.IMAGE_SIZE), api.calls)
+
+    def test_a_failed_write_stops_and_points_at_the_station_display(self):
+        api = FakeDisk(fail_write=2 * replay.SECTOR)
+        with self.assertRaisesRegex(ValueError, "write 1 failed: The device is not ready; check the station display"):
+            self.run_flash(api)
+        self.assertEqual(len([call for call in api.calls if call[0] == "write"]), 1)
+        self.assertEqual(api.calls[-2:], [("unlock",), ("close", "volume")])
+
+    @unittest.skipUnless(sys.platform == "win32", "Win32 calls")
+    def test_win32_reads_and_writes_at_offsets(self):
+        # The same CreateFileW/SetFilePointerEx/ReadFile/WriteFile path as the disk, on a plain file.
+        api = windows.Win32Disk()
+        self.assertIsInstance(windows.is_admin(), bool)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "disk.img"
+            path.write_bytes(bytes(4 * replay.SECTOR))
+            handle = api._open(str(path))
+            try:
+                api.write_at(handle, 2 * replay.SECTOR, b"\x5a" * replay.SECTOR)
+                data = api.read(handle, 4 * replay.SECTOR)
+            finally:
+                api.close(handle)
+        self.assertEqual(data, bytes(2 * replay.SECTOR) + b"\x5a" * replay.SECTOR + bytes(replay.SECTOR))
+
+    def test_the_elevated_copy_output_is_relayed_line_by_line(self):
+        source = io.StringIO("Write 1/13: sector 28\r\nWrite 2/")
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            pending = windows._relay(source, "")
+        self.assertEqual(output.getvalue(), "Write 1/13: sector 28\n")
+        self.assertEqual(pending, "Write 2/")
+
+    def test_the_elevated_copy_gets_the_same_request_with_an_absolute_package(self):
+        args = flash.argparse.Namespace(read_media=False, write=True, allow_downgrade=False,
+                                        installed_version=None, package=Path("theme.gbn"))
+        self.assertEqual(flash.elevated_arguments(args), ["--write", str(Path("theme.gbn").resolve())])
 
 
 if __name__ == "__main__":

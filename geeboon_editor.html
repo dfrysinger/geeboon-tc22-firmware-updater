@@ -241,7 +241,7 @@
                  box-shadow: 0 18px 50px rgb(0 0 0 / 55%); }
   .dialog::backdrop { background: rgb(0 0 0 / 55%); }
   .dialog #send-summary { font-size: 16px; }
-  .dialog .dialog-actions { display: flex; justify-content: flex-end; margin-top: 18px; }
+  .dialog .dialog-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 18px; }
   .dialog.ok { border-color: #2f6b4b; }
   .dialog.failed { border-color: #6b3a40; }
   .dialog p { margin: 0 0 8px; }
@@ -400,7 +400,7 @@
           <dt>Any error message</dt><dd>The install failed. Reconnect and send stock firmware to recover.</dd>
         </dl>
       </div>
-      <form method="dialog" class="dialog-actions"><button class="primary" autofocus>OK</button></form>
+      <form method="dialog" class="dialog-actions"><button id="send-manual" type="button" class="quiet" hidden>Copy it by hand instead</button><button class="primary" autofocus>OK</button></form>
     </dialog>
   </div>
   <fieldset id="preview-panel">
@@ -1128,7 +1128,11 @@
   // ---- Step 3: transfer to the station ----
   const sendButton = byId("send");
   let stationConnected = false, sending = false, stationTimer;
-  let stationAction = /Win/i.test(navigator.platform) ? "prepare" : "send";
+  const windows = /Win/i.test(navigator.platform);
+  let stationAction = "send";
+  // Windows: when a send can't run (no administrator permission, say), the editor can
+  // instead open File Explorer for the user to drag the file across.
+  let manualAvailable = false;
   // After a successful send the station installs, drops off USB (or reads as not ready) and asks
   // to be unplugged. That's expected, so the line says what to do until the station is plugged
   // in again: it has to have gone missing first, then come back.
@@ -1151,7 +1155,7 @@
   const sendLabels = {
     checking: "Preparing…",
     station: "Preparing…",
-    password: "Waiting for password…",
+    password: windows ? "Waiting for permission…" : "Waiting for password…",
     writing: "Sending…",
   };
 
@@ -1204,6 +1208,7 @@
         const reply = await (await fetch("/station")).json();
         stationConnected = reply.connected;
         stationAction = reply.action || stationAction;
+        manualAvailable = Boolean(reply.manual);
         sendButton.textContent = actionLabel();
         const problem = reply.problem && !reply.unsupported;
         const present = reply.connected || problem;
@@ -1230,15 +1235,26 @@
   }
   document.addEventListener("visibilitychange", checkStation);
 
-  sendButton.addEventListener("click", async () => {
+  const manualButton = byId("send-manual");
+  manualButton.addEventListener("click", () => {
+    byId("send-result").close();
+    transfer("/prepare");
+  });
+
+  sendButton.addEventListener("click", () => transfer("/send"));
+
+  // "/send" writes to the station; "/prepare" (Windows) opens File Explorer for a manual copy.
+  async function transfer(endpoint) {
     const panel = byId("send-result");
+    const preparing = endpoint === "/prepare";
+    manualButton.hidden = true;
     sending = true;
     syncSend();
     sendButton.classList.add("working");
     sendButton.parentElement.classList.add("sending");
     showSendStage({stage: "checking"});
     try {
-      const reply = await fetch("/send", {
+      const reply = await fetch(endpoint, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify(settings()),
@@ -1267,16 +1283,26 @@
         byId("send-guide-intro").textContent = "";
         byId("send-guide").hidden = false;
         panel.showModal();
-      } else if (!result.cancelled) {  // cancelling the password dialog needs no message
+      } else if (result.cancelled && manualAvailable) {
+        // On Windows, declining the permission prompt may mean there's no administrator
+        // password to give; copying by hand needs none.
         panel.className = "dialog failed";
-        byId("send-summary").textContent = `${stationAction === "prepare" ? "Not prepared" : "Not sent"}: ${result.error}`;
-        byId("send-guide").hidden = stationAction === "prepare"
-          || !/write|station display/i.test(result.error);
+        byId("send-summary").textContent = "Not sent: Windows didn't give permission to write to the station. You can copy the file to it by hand instead.";
+        manualButton.hidden = false;
+        panel.showModal();
+      } else if (!result.cancelled) {  // cancelling the password dialog needs no message
+        // A write that failed partway leaves the station mid-update: follow the guide, not a fallback.
+        const partway = !preparing && /write|station display/i.test(result.error);
+        panel.className = "dialog failed";
+        byId("send-summary").textContent = `${preparing ? "Not prepared" : "Not sent"}: ${result.error}`;
+        byId("send-guide-intro").textContent = "";
+        byId("send-guide").hidden = !partway;
+        manualButton.hidden = preparing || partway || !manualAvailable;
         panel.showModal();
       }
     } catch (error) {
       panel.className = "dialog failed";
-      byId("send-summary").textContent = stationAction === "prepare"
+      byId("send-summary").textContent = preparing
         ? `Could not prepare transfer: ${error.message}`
         : `Not sent: ${error.message}`;
       byId("send-guide").hidden = true;
@@ -1288,7 +1314,7 @@
       sendButton.textContent = actionLabel();
       checkStation();
     }
-  });
+  }
 
   // Resolves once the preview has drawn (its frame drops the loading class), or after 15 s.
   function firstPreview() {

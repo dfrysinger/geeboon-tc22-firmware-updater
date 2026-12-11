@@ -402,6 +402,17 @@ def authopen_flash(identity, build_plan, write):
         print("All writes returned successfully. Check the station for UPDATA SUCCESS!")
 
 
+def elevated_arguments(args):
+    """The command line for the elevated copy of this run, with an absolute package path."""
+    arguments = [flag for flag, on in (("--read-media", args.read_media), ("--write", args.write),
+                                       ("--allow-downgrade", args.allow_downgrade)) if on]
+    if args.installed_version:
+        arguments += ["--installed-version", args.installed_version]
+    if args.package is not None:
+        arguments.append(str(args.package.resolve()))
+    return arguments
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--read-media", action="store_true", help="read and validate disk without writing")
@@ -409,7 +420,10 @@ def main():
     parser.add_argument("--installed-version", help="station's About → AppVER; required for a stock .bin")
     parser.add_argument("--allow-downgrade", action="store_true", help="allow verified stock 1.28 from AppVER 1.31")
     parser.add_argument("package", type=Path, nargs="?")
+    parser.add_argument("--log", type=Path, help=argparse.SUPPRESS)  # Windows: the elevated copy's output
     args = parser.parse_args()
+    if args.log:
+        sys.stdout = sys.stderr = open(args.log, "a", encoding="utf-8", buffering=1)
     try:
         if args.write and args.package is None:
             raise ValueError("--write requires a package")
@@ -449,13 +463,23 @@ def main():
             station = geeboon_windows.discover()
             print(f"Verified GEEBOON-MSD at {station.drive_letter}:\\ "
                   f"(USB 0484:5722, 512 KiB)", flush=True)
-            if args.write:
-                raise ValueError(
-                    "automatic Windows writes are disabled; use the editor's "
-                    "Open transfer folders action and drag GEEBOON.GBN in File Explorer"
-                )
-            if args.read_media:
-                raise ValueError("raw media reads are not supported on Windows")
+            if not (args.read_media or args.write):
+                return
+            if not geeboon_windows.is_admin():
+                # Raw disk access needs administrator rights: run again elevated.
+                code = geeboon_windows.run_elevated(Path(__file__).resolve(), elevated_arguments(args))
+                if code:
+                    parser.exit(code)
+                return
+
+            def build_plan(baseline):
+                plan = prepare(baseline, package, theme, alternate_layout=alternate_layout)
+                print(f"Validated {len(plan)} ordered writes against the live media snapshot", flush=True)
+                if args.write:
+                    print(f"Package SHA-256: {digest(package)}", flush=True)
+                return plan
+
+            geeboon_windows.raw_flash(station, build_plan, args.write)
             return
         if sys.platform.startswith("linux"):
             identity, _ = linux_identify()

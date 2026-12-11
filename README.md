@@ -5,8 +5,8 @@ Build custom Geeboon `.gbn` themes and update a TC22 from macOS, Linux, or Windo
 | Tool | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | `geeboon_theme.py`: build and inspect themes | Tested | Portable Python; not validated here | Portable Python; not validated here |
-| `geeboon_editor.py`: customize, preview, transfer | Tested on a TC22 | Guided File Explorer transfer tested on a TC22 | Tested on a TC22 (Debian 12) |
-| `geeboon_flash.py`: live firmware and theme transfer | Tested on a TC22 | Automatic writes disabled; use the editor's guided transfer | Tested on a TC22 (Debian 12) |
+| `geeboon_editor.py`: customize, preview, transfer | Tested on a TC22 | Send not yet tried on a station; the guided File Explorer fallback is tested on a TC22 | Tested on a TC22 (Debian 12) |
+| `geeboon_flash.py`: live firmware and theme transfer | Tested on a TC22 | Written; not yet tried on a station | Tested on a TC22 (Debian 12) |
 | `geeboon_replay_image.py`: offline capture replay | Tested | Portable Python; not validated here | Portable Python; not validated here |
 
 The Windows File Explorer transfer was also verified on the same station, using a stock `.bin` and a custom `.gbn`. The TC22/HC24 firmware family is recognized by the theme tool, but hardware testing was on a **TC22 only**.
@@ -34,7 +34,7 @@ Quit the app to stop the editor. It reopens the last firmware you chose. Without
 
 The Linux editor finds the station by its USB identity, unmounts it, and writes the same sectors in the same order as macOS, straight to the device (`O_DIRECT`). Your desktop asks for your password (polkit). Without `pkexec`, save the file and run `sudo python3 geeboon_flash.py --write file.gbn`. This was tested on a real station from Debian 12 (Xfce, in a UTM virtual machine with the station passed through over USB).
 
-**Windows:** double-click **`Geeboon Theme Editor.cmd`**, or run `py -3 geeboon_editor.py` after installing `unicorn` and Pillow. **Open transfer folders** validates the exact Geeboon USB device, stages `GEEBOON.GBN` locally, selects it in one File Explorer window, and opens the verified `GEEBOON-MSD` drive in another. Drag the selected file into the station window. The editor never writes to the station on Windows; the manual File Explorer transfer is tested on a TC22 and completed with `UPDATA SUCCESS!`.
+**Windows:** double-click **`Geeboon Theme Editor.cmd`**, or run `py -3 geeboon_editor.py` after installing `unicorn` and Pillow. **Send to station** validates the exact Geeboon USB device, asks Windows for administrator permission, locks and dismounts the `GEEBOON-MSD` drive, and writes the same sectors in the same order as macOS and Linux straight to the disk. It has not yet been tried on a real station. If you can't give administrator permission, or the send fails before writing, the result offers **Copy it by hand instead**: the editor stages `GEEBOON.GBN` locally and opens it and the station drive in File Explorer for you to drag across. That manual transfer is tested on a TC22 and completed with `UPDATA SUCCESS!`.
 
 ## Requirements
 
@@ -101,7 +101,7 @@ It serves <http://127.0.0.1:8765/> and opens it. The editor previews the firmwar
 - **Photo background:** **Fit** keeps the whole image and pads with black, **Fill** crops from the center without distortion, and **Stretch** resizes directly to 320 × 240. Transparent areas are composited onto black. Large images the browser can open are resized locally first; if the browser cannot open a large photo, try saving it as JPEG or PNG.
 - **Color background:** solid, linear gradient, or radial gradient. Gradients use color stops (click the bar to add one, drag to move, click to recolor or delete), an angle dial for linear, and a shape and center for radial. Gradients are dithered so the display's 16-bit color does not band.
 
-Your firmware choice, settings, photo, and open tab are saved in the browser and restored on refresh; **Reset to defaults** clears the customization. **Save file** exports a `.gbn` using the previewed settings. On macOS and Linux, **Send to station** builds the same `.gbn` and runs the validated live writer with the required authorization. On Windows, **Open transfer folders** stages the package locally and opens two File Explorer views for a manual drag; the editor does not write to the station. The editor checks for the station every two seconds without writing.
+Your firmware choice, settings, photo, and open tab are saved in the browser and restored on refresh; **Reset to defaults** clears the customization. **Save file** exports a `.gbn` using the previewed settings. **Send to station** builds the same `.gbn` and runs the validated live writer with the required authorization: the password dialog on macOS and Linux, the administrator permission prompt on Windows. On Windows the result can also offer a manual File Explorer copy instead. The editor checks for the station every two seconds without writing.
 
 This optional tool executes the **firmware's own display renderer** and packages its output in a standalone HTML file. The browser controls switch between Work, Sleep, Shutdown, Scalding (1.28 and later), No tool, and Error (the over-current fault screen). No iron, USB access, or web server is needed.
 
@@ -149,13 +149,17 @@ For the tested 1.28-to-1.31 upgrade, the updater automatically starts data at se
 
 ## Transfer from Windows
 
+The editor's **Send to station** writes the station's disk directly, replaying the sector writes of a captured File Explorer transfer, as on macOS and Linux. It does not copy a file: an earlier version that wrote `GEEBOON.GBN` as a file let Windows choose the write order, and the station stalled partway through an update (see `docs/windows-support-evidence.md`).
+
+To copy by hand instead (the hardware-proven path, needing no administrator rights):
+
 1. Double-click **`Geeboon Theme Editor.cmd`** and load the stock firmware zip, `.bin`, or an existing `.gbn`.
 2. Connect the station's front USB-C port and wait for `USB ON`.
-3. Click **Open transfer folders**. The editor validates the USB device, stages the generated `GEEBOON.GBN` locally, selects it in one File Explorer window, and opens the verified `GEEBOON-MSD` drive in another.
-4. Drag the selected `GEEBOON.GBN` into the `GEEBOON-MSD` window. Do not reconnect or retry while the station is showing progress.
+3. Use **Copy it by hand instead** when the editor offers it, or **Save file**. The editor's version validates the USB device, stages the generated `GEEBOON.GBN` locally, selects it in one File Explorer window, and opens the verified `GEEBOON-MSD` drive in another.
+4. Drag `GEEBOON.GBN` into the `GEEBOON-MSD` window. Do not reconnect or retry while the station is showing progress.
 5. Wait for `UPDATA SUCCESS! Please unplug USB`, unplug it, and verify the theme and **About → AppVER** after reboot.
 
-The editor intentionally does not copy to the station on Windows. Application-owned writes produced a different USB write order and stalled the tested station partway through an update; the manual File Explorer gesture is the hardware-proven path. Start a fresh update session if the station drive already contains a `.bin` or `.gbn`.
+Start a fresh update session if the station drive already contains a `.bin` or `.gbn`.
 
 ## Troubleshooting and limits
 

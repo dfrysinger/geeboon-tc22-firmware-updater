@@ -1,4 +1,4 @@
-"""Find the tested Geeboon TC22 and prepare a manual File Explorer transfer."""
+"""Find the tested Geeboon TC22 on Windows, send to it, or prepare a manual File Explorer transfer."""
 
 import base64
 from dataclasses import dataclass
@@ -558,3 +558,280 @@ def prepare_transfer(package, directory):
             ) from cleanup_error
         raise
     return source, root
+
+
+# ---- Raw transfer ----
+# macOS and Linux replay the sector writes File Explorer made in a captured,
+# hardware-accepted transfer. Windows can replay them too: once the GEEBOON-MSD
+# volume is locked and dismounted, an administrator may write the physical disk
+# directly, so each write reaches the station as exactly the sectors and order
+# planned. Writing a file instead lets Windows choose the order, and the
+# station stalled partway (see docs/windows-support-evidence.md).
+
+ERROR_CANCELLED = 1223
+LOCK_ATTEMPTS = 20
+
+
+class Win32Disk:
+    """The few Win32 volume and disk calls the raw transfer needs."""
+
+    GENERIC_READ_WRITE = 0x80000000 | 0x40000000
+    SHARE_READ_WRITE = 0x1 | 0x2
+    OPEN_EXISTING = 3
+    NO_BUFFERING_WRITE_THROUGH = 0x20000000 | 0x80000000
+    FSCTL_LOCK_VOLUME = 0x90018
+    FSCTL_UNLOCK_VOLUME = 0x9001C
+    FSCTL_DISMOUNT_VOLUME = 0x90020
+    IOCTL_STORAGE_GET_DEVICE_NUMBER = 0x2D1080
+    IOCTL_DISK_GET_LENGTH_INFO = 0x7405C
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+
+        self.ctypes, self.wintypes = ctypes, wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateFileW.argtypes = (
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+            wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+        )
+        kernel.CreateFileW.restype = wintypes.HANDLE
+        kernel.DeviceIoControl.argtypes = (
+            wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+            ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p,
+        )
+        kernel.DeviceIoControl.restype = wintypes.BOOL
+        for name in ("ReadFile", "WriteFile"):
+            function = getattr(kernel, name)
+            function.argtypes = (
+                wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+                ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p,
+            )
+            function.restype = wintypes.BOOL
+        kernel.SetFilePointerEx.argtypes = (
+            wintypes.HANDLE, ctypes.c_longlong, ctypes.c_void_p, wintypes.DWORD,
+        )
+        kernel.SetFilePointerEx.restype = wintypes.BOOL
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel.CloseHandle.restype = wintypes.BOOL
+        self.kernel = kernel
+
+    def _error(self, what):
+        return OSError(f"{what}: {self.ctypes.WinError(self.ctypes.get_last_error()).strerror}")
+
+    def _open(self, path, flags=0):
+        handle = self.kernel.CreateFileW(
+            path, self.GENERIC_READ_WRITE, self.SHARE_READ_WRITE, None,
+            self.OPEN_EXISTING, flags, None,
+        )
+        if handle is None or handle == self.ctypes.c_void_p(-1).value:
+            raise self._error(f"could not open {path}")
+        return handle
+
+    def open_volume(self, volume_path):
+        # Without the trailing backslash the GUID path names the volume device.
+        return self._open(volume_path.rstrip("\\"))
+
+    def open_disk(self, number):
+        return self._open(rf"\\.\PhysicalDrive{int(number)}", self.NO_BUFFERING_WRITE_THROUGH)
+
+    def _control(self, handle, code, out=None):
+        returned = self.wintypes.DWORD()
+        return bool(self.kernel.DeviceIoControl(
+            handle, code, None, 0,
+            None if out is None else self.ctypes.byref(out),
+            0 if out is None else self.ctypes.sizeof(out),
+            self.ctypes.byref(returned), None,
+        ))
+
+    def device_number(self, handle):
+        class Number(self.ctypes.Structure):
+            _fields_ = [("type", self.wintypes.DWORD), ("number", self.wintypes.DWORD),
+                        ("partition", self.wintypes.DWORD)]
+
+        out = Number()
+        if not self._control(handle, self.IOCTL_STORAGE_GET_DEVICE_NUMBER, out):
+            raise self._error("could not read the disk number")
+        return out.number
+
+    def disk_length(self, handle):
+        out = self.ctypes.c_longlong()
+        if not self._control(handle, self.IOCTL_DISK_GET_LENGTH_INFO, out):
+            raise self._error("could not read the disk size")
+        return out.value
+
+    def lock(self, handle):
+        return self._control(handle, self.FSCTL_LOCK_VOLUME)
+
+    def unlock(self, handle):
+        self._control(handle, self.FSCTL_UNLOCK_VOLUME)
+
+    def dismount(self, handle):
+        if not self._control(handle, self.FSCTL_DISMOUNT_VOLUME):
+            raise self._error("could not dismount GEEBOON-MSD")
+
+    def _transfer(self, function, handle, offset, buffer, size, what):
+        """One ReadFile or WriteFile at offset, through a page-aligned buffer as unbuffered I/O requires."""
+        if not self.kernel.SetFilePointerEx(handle, offset, None, 0):
+            raise self._error(what)
+        raw = (self.ctypes.c_char * size).from_buffer(buffer)
+        done = self.wintypes.DWORD()
+        try:
+            ok = function(handle, raw, size, self.ctypes.byref(done), None)
+            error = None if ok else self._error(what)
+        finally:
+            del raw  # release the buffer so it can be closed
+        if error:
+            raise error
+        if done.value != size:
+            raise ValueError(f"{what}: {done.value} of {size} bytes")
+
+    def read(self, handle, size):
+        import mmap
+
+        buffer = mmap.mmap(-1, size)
+        try:
+            self._transfer(self.kernel.ReadFile, handle, 0, buffer, size, "could not read the station")
+            return bytes(buffer)
+        finally:
+            buffer.close()
+
+    def write_at(self, handle, offset, data):
+        import mmap
+
+        buffer = mmap.mmap(-1, len(data))
+        try:
+            buffer[:] = data
+            self._transfer(self.kernel.WriteFile, handle, offset, buffer, len(data), "write failed")
+        finally:
+            buffer.close()
+
+    def close(self, handle):
+        self.kernel.CloseHandle(handle)
+
+
+def _lock(api, volume, sleep):
+    for _ in range(LOCK_ATTEMPTS):
+        if api.lock(volume):
+            return True
+        sleep(0.1)
+    return False
+
+
+def raw_flash(station, build_plan, write, api=None, sleep=None):
+    """Lock and dismount the station's volume, take the baseline, plan, and (if write) send.
+
+    Needs administrator rights. The volume stays locked until every write has
+    returned, so neither File Explorer nor antivirus can touch the drive meanwhile.
+    """
+    import time
+
+    api = api or Win32Disk()
+    sleep = sleep or time.sleep
+    volume = api.open_volume(station.volume_path)
+    try:
+        if api.device_number(volume) != station.disk_number:
+            raise ValueError("the GEEBOON-MSD volume is not on the validated disk")
+        print("Unmounting GEEBOON-MSD", flush=True)
+        if not _lock(api, volume, sleep):
+            # Something still has the drive open, such as a File Explorer window.
+            # Dismounting first closes those handles; then the lock can succeed.
+            api.dismount(volume)
+            if not _lock(api, volume, sleep):
+                raise ValueError("Windows would not release the station's drive. Close any File "
+                                 "Explorer windows showing GEEBOON-MSD and send again.")
+        api.dismount(volume)
+        disk = api.open_disk(station.disk_number)
+        try:
+            if api.device_number(disk) != station.disk_number or api.disk_length(disk) != IMAGE_SIZE:
+                raise ValueError("Geeboon disk identity changed before opening")
+            plan = build_plan(api.read(disk, IMAGE_SIZE))
+            if not write:
+                return
+            for index, (lba, data) in enumerate(plan, 1):
+                print(f"Write {index}/{len(plan)}: sector {lba}, {len(data)} bytes", flush=True)
+                try:
+                    api.write_at(disk, lba * SECTOR, data)
+                except (OSError, ValueError) as error:
+                    raise ValueError(f"write {index} failed: {error}; check the station display") from error
+        finally:
+            api.close(disk)
+    finally:
+        api.unlock(volume)
+        api.close(volume)
+    print("All writes returned successfully. Check the station for UPDATA SUCCESS!")
+
+
+def is_admin():
+    import ctypes
+
+    return bool(ctypes.WinDLL("shell32").IsUserAnAdmin())
+
+
+def _relay(output, pending):
+    """Print each complete line read from output; return the unfinished rest."""
+    *lines, pending = (pending + output.read()).split("\n")
+    for line in lines:
+        print(line.rstrip("\r"), flush=True)
+    return pending
+
+
+def run_elevated(script, arguments, poll=0.1):
+    """Run script with arguments as administrator, through the Windows permission prompt.
+
+    The elevated copy can't share this process's pipes, so it writes its output
+    to a log file (--log) that this process follows and prints. Returns its exit code.
+    """
+    import ctypes
+    import tempfile
+    from ctypes import wintypes
+
+    class Info(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD), ("fMask", wintypes.ULONG), ("hwnd", wintypes.HWND),
+            ("lpVerb", wintypes.LPCWSTR), ("lpFile", wintypes.LPCWSTR),
+            ("lpParameters", wintypes.LPCWSTR), ("lpDirectory", wintypes.LPCWSTR),
+            ("nShow", ctypes.c_int), ("hInstApp", wintypes.HINSTANCE), ("lpIDList", ctypes.c_void_p),
+            ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY), ("dwHotKey", wintypes.DWORD),
+            ("hIconOrMonitor", wintypes.HANDLE), ("hProcess", wintypes.HANDLE),
+        ]
+
+    shell = ctypes.WinDLL("shell32", use_last_error=True)
+    shell.ShellExecuteExW.argtypes = (ctypes.POINTER(Info),)
+    shell.ShellExecuteExW.restype = wintypes.BOOL
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel.GetExitCodeProcess.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+
+    with tempfile.TemporaryDirectory(prefix="geeboon-elevated-") as directory:
+        log = Path(directory) / "flash.log"
+        log.touch()
+        info = Info(
+            cbSize=ctypes.sizeof(Info),
+            fMask=0x40 | 0x100,  # SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC
+            lpVerb="runas", lpFile=sys.executable, nShow=0,  # SW_HIDE: no console window
+            lpParameters=subprocess.list2cmdline(["-B", str(script), *arguments, "--log", str(log)]),
+        )
+        print("Waiting for authorization (Windows permission prompt)", flush=True)
+        if not shell.ShellExecuteExW(ctypes.byref(info)):
+            error = ctypes.get_last_error()
+            if error == ERROR_CANCELLED:
+                raise ValueError("authorization was cancelled")
+            raise ctypes.WinError(error)
+        try:
+            with open(log, encoding="utf-8", errors="replace", newline="") as output:
+                pending = ""
+                while kernel.WaitForSingleObject(info.hProcess, int(poll * 1000)) != 0:
+                    pending = _relay(output, pending)
+                pending = _relay(output, pending)
+                if pending.strip():
+                    print(pending.rstrip("\r\n"), flush=True)
+            code = wintypes.DWORD()
+            if not kernel.GetExitCodeProcess(info.hProcess, ctypes.byref(code)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            return code.value
+        finally:
+            kernel.CloseHandle(info.hProcess)
