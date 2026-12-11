@@ -123,12 +123,27 @@
   .pop-swatch { width: 24px; height: 24px; border-radius: 4px; border: 1px solid #607081; flex: none; }
   .hex { width: 6.5em; min-width: 0; font: 13px ui-monospace, monospace; padding: 4px 5px; }
   .pop-row button { margin: 0 0 0 auto; padding: 5px 11px; }
-  input[type=color] { width: 48px; height: 34px; padding: 3px; cursor: pointer; background: #1b2530;
-                     border: 1px solid #495462; border-radius: 8px; transition: border-color 120ms; }
-  input[type=color]:hover { border-color: #7d8d9d; }
-  input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
-  input[type=color]::-webkit-color-swatch { border: 0; border-radius: 5px; }
-  input[type=color]::-moz-color-swatch { border: 0; border-radius: 5px; }
+  /* A color well that opens the same picker as the gradient stops. */
+  .color-field { width: 48px; height: 34px; margin: 0; padding: 3px; cursor: pointer; background: #1b2530;
+                 border: 1px solid #495462; border-radius: 8px; transition: border-color 120ms; }
+  .color-field:hover { border-color: #7d8d9d; }
+  .color-field[aria-expanded="true"] { border-color: #9de8fa; }
+  .color-field:focus-visible { outline: 2px solid #9de8fa; outline-offset: 1px; }
+  .color-field span { display: block; width: 100%; height: 100%; border-radius: 5px; background: var(--value);
+                      box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%); }
+  div.color { position: relative; }
+  div.color > .pop { top: calc(100% + 6px); left: 0; transform: none; }
+  /* Center sliders: a plain track (no fill) with a tick at 50%, where dragging snaps. */
+  .center-slider { appearance: none; -webkit-appearance: none; width: 100%; height: 18px; margin: 0; background:
+      linear-gradient(#7d8d9d, #7d8d9d) center / 2px 14px no-repeat,
+      linear-gradient(#3a4552, #3a4552) center / 100% 4px no-repeat; cursor: pointer; }
+  .center-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
+      background: #eef3f8; border: 0; box-shadow: 0 0 0 1px rgb(0 0 0 / 55%), 0 1px 3px rgb(0 0 0 / 40%); }
+  .center-slider::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #eef3f8; border: 0;
+      box-shadow: 0 0 0 1px rgb(0 0 0 / 55%), 0 1px 3px rgb(0 0 0 / 40%); }
+  .center-slider::-moz-range-track { background: transparent; }
+  .center-slider::-moz-range-progress { background: transparent; }
+  .center-slider:focus-visible { outline: 2px solid #9de8fa; outline-offset: 2px; border-radius: 4px; }
   .file-row { display: flex; align-items: center; gap: 8px; margin: 7px 0; }
   input[type=file] { flex: 1; min-width: 0; }
   #clear { flex: none; min-width: 34px; padding: 2px 6px; font-size: 21px; line-height: 1.25; }
@@ -296,7 +311,7 @@
             <span class="swatch radial"></span><span>Radial</span></label>
         </div>
         <div class="color" id="solid-row">
-          <input id="solid" type="color" value="#000000" aria-label="Background color">
+          <button id="solid" type="button" class="color-field" aria-label="Background color" aria-haspopup="dialog" aria-expanded="false"><span></span></button>
           <span>Background color</span>
         </div>
         <div id="gradient-options" hidden>
@@ -343,12 +358,12 @@
             </div>
             <div class="angle">
               <label for="center-x">Center X</label>
-              <input id="center-x" type="range" min="0" max="100" step="1" value="50">
+              <input id="center-x" class="center-slider" type="range" min="0" max="100" step="1" value="50">
               <span class="num"><input id="center-x-number" type="number" min="0" max="100" step="1" value="50" aria-label="Center X percent">%</span>
             </div>
             <div class="angle">
               <label for="center-y">Center Y</label>
-              <input id="center-y" type="range" min="0" max="100" step="1" value="50">
+              <input id="center-y" class="center-slider" type="range" min="0" max="100" step="1" value="50">
               <span class="num"><input id="center-y-number" type="number" min="0" max="100" step="1" value="50" aria-label="Center Y percent">%</span>
             </div>
           </div>
@@ -469,7 +484,18 @@
     get value() { return document.querySelector("input[name=bg-type]:checked").value; },
     set value(kind) { document.querySelector(`input[name=bg-type][value="${kind}"]`).checked = true; },
   };
-  const solid = byId("solid");
+  // A color well: a button with a .value like <input type=color>, opening the stop picker.
+  function colorField(button, value) {
+    let current = value;
+    Object.defineProperty(button, "value", {
+      get: () => current,
+      set: hex => { current = hex; button.style.setProperty("--value", hex); },
+    });
+    button.value = value;
+    button.addEventListener("click", () => popField === button ? closePicker() : openFieldPicker(button));
+    return button;
+  }
+  const solid = colorField(byId("solid"), "#000000");
 
   // Progress shows as a spinner over the preview; only errors appear as text.
   function busy() {
@@ -632,6 +658,7 @@
   }
   function selectFill() {
     const kind = fillKind();
+    if (popField === solid) closePicker();
     byId("solid-row").hidden = kind !== "solid";
     byId("gradient-options").hidden = kind === "solid";
     byId("linear-options").hidden = kind !== "linear";
@@ -747,7 +774,7 @@
       removeStop(stop);
     } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      byId("stop-pop").hidden ? openPicker(stop) : closePicker();
+      popStop === stop ? closePicker() : openPicker(stop);
     }
   }
 
@@ -759,8 +786,9 @@
     update();
   }
 
-  // ---- Stop color picker: saturation/brightness square, hue strip, hex, delete ----
-  let popStop = null, hsv = [0, 0, 0];
+  // ---- Color picker: saturation/brightness square, hue strip, hex ----
+  // One picker serves gradient stops (with Delete) and color wells (solid and text colors).
+  let popStop = null, popField = null, hsv = [0, 0, 0];
   function hexToHsv(hex) {
     const [r, g, b] = hexToRgb(hex).map(v => v / 255);
     const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
@@ -772,33 +800,52 @@
     const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
     return rgbToHex([f(5), f(3), f(1)].map(c => c * 255));
   }
+  const pickedColor = () => popStop ? popStop.color : popField.value;
   function drawPicker() {
     const [h, s, v] = hsv;
     byId("sv").style.setProperty("--hue", h);
     byId("sv-knob").style.left = `${s * 100}%`;
     byId("sv-knob").style.top = `${(1 - v) * 100}%`;
     byId("hue").value = Math.round(h);
-    byId("pop-swatch").style.background = popStop.color;
-    if (document.activeElement !== byId("hex")) byId("hex").value = popStop.color;
+    byId("pop-swatch").style.background = pickedColor();
+    if (document.activeElement !== byId("hex")) byId("hex").value = pickedColor();
+  }
+  function showPicker(home) {
+    const pop = byId("stop-pop");
+    if (pop.parentElement !== home) home.append(pop);
+    pop.hidden = false;
+    drawPicker();
   }
   function openPicker(stop, scroll = true) {
+    if (popField) closePicker();
     popStop = stop;
     selectStop(stop);
     hsv = hexToHsv(stop.color);
-    byId("stop-pop").hidden = false;
+    byId("stop-delete").hidden = false;
+    showPicker(byId("ramp").parentElement);
     drawStops();
-    drawPicker();
     if (scroll) byId("stop-pop").scrollIntoView({block: "nearest", behavior: "smooth"});
     saveState();
   }
+  function openFieldPicker(field) {
+    closePicker();
+    popField = field;
+    field.setAttribute("aria-expanded", "true");
+    hsv = hexToHsv(field.value);
+    byId("stop-delete").hidden = true;
+    byId("stop-pop").style.left = "";
+    showPicker(field.parentElement);
+    byId("stop-pop").scrollIntoView({block: "nearest", behavior: "smooth"});
+  }
   function closePicker() {
     byId("stop-pop").hidden = true;
-    popStop = null;
+    popField?.setAttribute("aria-expanded", "false");
+    popStop = popField = null;
     saveState();
   }
   function setPickedColor(render = true) {
-    popStop.color = hsvToHex(hsv);
-    drawStops();
+    const hex = hsvToHex(hsv);
+    if (popStop) { popStop.color = hex; drawStops(); } else popField.value = hex;
     drawPicker();
     if (render) update();
   }
@@ -810,7 +857,7 @@
       const box = sv.getBoundingClientRect();
       hsv[1] = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
       hsv[2] = 1 - Math.min(1, Math.max(0, (e.clientY - box.top) / box.height));
-      setPickedColor(false);  // the bar follows live; the screen renders on release
+      setPickedColor(false);  // the swatch follows live; the screen renders on release
     };
     const end = () => {
       sv.removeEventListener("pointermove", pick);
@@ -828,24 +875,24 @@
     const text = byId("hex").value.trim();
     const hex = (text.startsWith("#") ? text : `#${text}`).toLowerCase();
     if (!/^#[0-9a-f]{6}$/.test(hex)) return;
-    popStop.color = hex;
+    if (popStop) { popStop.color = hex; drawStops(); } else popField.value = hex;
     hsv = hexToHsv(hex);
-    drawStops();
     drawPicker();
     update();
   });
-  byId("hex").addEventListener("blur", () => { if (popStop) byId("hex").value = popStop.color; });
+  byId("hex").addEventListener("blur", () => { if (popStop || popField) byId("hex").value = pickedColor(); });
   byId("stop-delete").addEventListener("click", () => removeStop(popStop));
   document.addEventListener("pointerdown", event => {
     if (byId("stop-pop").hidden) return;
     if (byId("stop-pop").contains(event.target) || byId("markers").contains(event.target)) return;
+    if (popField?.contains(event.target)) return;  // its own click toggles it
     closePicker();
   });
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && !byId("stop-pop").hidden) {
-      const stop = popStop;
+      const stop = popStop, field = popField;
       closePicker();
-      markerFor.get(stop)?.focus();
+      (field || markerFor.get(stop))?.focus();
     }
   });
 
@@ -866,7 +913,20 @@
   // Each slider is paired with a number box; either one drives the other.
   function pair(name, low, high) {
     const slider = byId(name), box = byId(`${name}-number`);
-    slider.addEventListener("input", () => { box.value = slider.value; update(); });
+    // Dragging near the middle snaps to 50; arrow keys still step through it.
+    let dragging = false;
+    const snaps = () => dragging && slider.classList.contains("center-slider")
+      && slider.value !== "50" && Math.abs(slider.value - 50) <= 3;
+    slider.addEventListener("pointerdown", () => { dragging = true; });
+    addEventListener("pointerup", () => {
+      if (snaps()) { slider.value = box.value = 50; update(); }  // a click that didn't change the value
+      dragging = false;
+    });
+    slider.addEventListener("input", () => {
+      if (snaps()) slider.value = 50;
+      box.value = slider.value;
+      update();
+    });
     box.addEventListener("change", () => {
       const value = Math.round(Number(box.value));
       slider.value = Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : slider.value;
@@ -1340,10 +1400,12 @@
         const [title, detail] = descriptions[name];
         const label = document.createElement("div");
         label.className = "color";
-        const input = Object.assign(document.createElement("input"), {type: "color", value});
+        const input = Object.assign(document.createElement("button"), {type: "button", className: "color-field"});
+        input.append(document.createElement("span"));
         input.setAttribute("aria-label", title);
-        input.addEventListener("input", update);
-        controls[name] = input;
+        input.setAttribute("aria-haspopup", "dialog");
+        input.setAttribute("aria-expanded", "false");
+        controls[name] = colorField(input, value);
         const text = document.createElement("span");
         text.textContent = title;
         const description = document.createElement("small");
