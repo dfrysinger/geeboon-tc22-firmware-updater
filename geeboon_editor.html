@@ -182,9 +182,9 @@
   #message { margin: 8px 0; }
   /* One loading view from launch to editor; the app's own placeholder (macos/loading.html)
      draws the same spinner in the same place, so the handoff doesn't flicker. */
-  .loading { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
+  .startup { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
              justify-content: center; gap: 18px; background: #11151a; color: #bfccd7; font-size: 15px; }
-  .loading[hidden] { display: none; }
+  .startup[hidden] { display: none; }
   /* Send keeps its color while busy and says what it is doing. */
   .primary.working, .primary.working:disabled { position: relative; overflow: hidden; display: inline-flex; align-items: center;
              gap: 9px; flex: none; min-width: 215px; white-space: nowrap; color: #06202a; background: linear-gradient(#b4effc, #8fdff3); cursor: progress; }
@@ -230,7 +230,7 @@
   .send-result dt:first-child { margin-top: 0; }
   .send-result dd { margin: 2px 0 0; color: #bfccd7; }
 </style>
-<div class="loading" id="loading" role="status"><div class="spinner"></div><span id="loading-text">Starting…</span></div>
+<div class="startup" id="loading" role="status"><div class="spinner"></div><span id="loading-text">Starting…</span></div>
 <h1>TC22 Firmware Tool</h1>
 <p id="subtitle" hidden><strong id="firmware-name"></strong> (firmware <span id="firmware-version"></span>)
   <button id="change-firmware" type="button" class="quiet inline">Change firmware</button></p>
