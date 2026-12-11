@@ -1095,17 +1095,26 @@
   new MutationObserver(syncSend).observe(download, {attributes: true, attributeFilter: ["disabled"]});
 
   const sendLabels = {
-    checking: "Checking firmware…",
-    station: "Preparing station…",
+    checking: "Preparing…",
+    station: "Preparing…",
     password: "Waiting for password…",
     writing: "Sending…",
   };
 
+  // Builds the spinner once and then only changes the text and bar, so the
+  // spinner's animation isn't restarted by every status poll.
   function showSendStage(state) {
+    if (!sendButton.querySelector(".button-spinner")) {
+      sendButton.innerHTML = `<span class="button-spinner" aria-hidden="true"></span><span class="button-label"></span>`
+        + `<span class="button-progress" hidden></span>`;
+    }
     const writing = state.stage === "writing" && state.total;
     const label = writing ? `Sending ${state.done} of ${state.total}…` : sendLabels[state.stage] || "Sending…";
-    const progress = writing ? `<span class="button-progress" style="width:${100 * state.done / state.total}%"></span>` : "";
-    sendButton.innerHTML = `<span class="button-spinner" aria-hidden="true"></span><span>${label}</span>${progress}`;
+    const labelSpan = sendButton.querySelector(".button-label");
+    if (labelSpan.textContent !== label) labelSpan.textContent = label;
+    const bar = sendButton.querySelector(".button-progress");
+    bar.hidden = !writing;
+    if (writing) bar.style.width = `${100 * state.done / state.total}%`;
   }
 
   async function checkStation() {
