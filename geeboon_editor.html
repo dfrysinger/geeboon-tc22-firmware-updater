@@ -219,8 +219,12 @@
   .station.connected::before { background: #5fd38d; box-shadow: 0 0 8px rgb(95 211 141 / 60%); }
   .station.problem { color: #ffcf8a; }
   .station.problem::before { background: #ffb347; }
-  .send-result { margin-top: 14px; padding: 14px 16px; border-radius: 10px; border: 1px solid #495462;
-                 background: #141a21; font-size: 14px; }
+  .send-result { width: min(480px, calc(100vw - 48px)); padding: 20px 22px 18px; border-radius: 12px;
+                 border: 1px solid #495462; background: #141a21; color: #eef3f8; font-size: 14px;
+                 box-shadow: 0 18px 50px rgb(0 0 0 / 55%); }
+  .send-result::backdrop { background: rgb(0 0 0 / 55%); }
+  .send-result #send-summary { font-size: 16px; }
+  .send-result .dialog-actions { display: flex; justify-content: flex-end; margin-top: 18px; }
   .send-result.ok { border-color: #2f6b4b; }
   .send-result.failed { border-color: #6b3a40; }
   .send-result p { margin: 0 0 8px; }
@@ -349,7 +353,7 @@
       <button id="reset" type="button" class="quiet" title="Forget your saved changes and start from the stock theme">Reset to defaults</button>
     </div>
     <p id="station" class="station" role="status"></p>
-    <div id="send-result" class="send-result" role="status" hidden>
+    <dialog id="send-result" class="send-result">
       <p id="send-summary"></p>
       <div id="send-guide" hidden>
         <p>Your computer only delivers the file. <strong>The station's own screen tells you whether it installed:</strong></p>
@@ -360,7 +364,8 @@
           <dt>Any error message</dt><dd>The install failed. Reconnect and send stock firmware to recover.</dd>
         </dl>
       </div>
-    </div>
+      <form method="dialog" class="dialog-actions"><button class="primary" autofocus>OK</button></form>
+    </dialog>
   </div>
   <fieldset id="preview-panel">
     <legend>Preview</legend>
@@ -1087,6 +1092,9 @@
   // ---- Step 3: send to the station ----
   const sendButton = byId("send");
   let stationConnected = false, sending = false, stationTimer;
+  // After a successful send the station installs, then reboots: it drops off USB or reports
+  // a drive that isn't ready. That's expected, so for a few minutes it reads as progress, not a warning.
+  let installingUntil = 0, installLeft = false;
 
   function syncSend() {
     sendButton.disabled = download.disabled || !stationConnected || sending;
@@ -1124,9 +1132,14 @@
       try {
         const reply = await (await fetch("/station")).json();
         stationConnected = reply.connected;
-        line.className = "station" + (reply.connected ? " connected" : reply.problem && !reply.unsupported ? " problem" : "");
+        const installing = !reply.connected && !reply.unsupported && Date.now() < installingUntil;
+        if (installing) installLeft = true;
+        if (reply.connected && installLeft) installingUntil = 0;  // back after installing
+        line.className = "station" + (reply.connected ? " connected" : reply.problem && !reply.unsupported && !installing ? " problem" : "");
         line.textContent = reply.connected
           ? "Station connected and ready."
+          : installing
+          ? "Installing on the station. It disconnects while it does; watch its screen."
           : reply.problem || "To send, plug the station's front USB-C port into this computer and wait for USB ON on its screen.";
       } catch {
         stationConnected = false;
@@ -1144,7 +1157,6 @@
     sendButton.classList.add("working");
     sendButton.parentElement.classList.add("sending");
     showSendStage({stage: "checking"});
-    panel.hidden = true;
     try {
       const reply = await fetch("/send", {
         method: "POST",
@@ -1160,24 +1172,24 @@
         showSendStage(state);
       } while (state.running || !state.result);
       const result = state.result;
-      panel.hidden = false;
-      panel.className = "send-result";
       byId("send-guide").hidden = true;
       if (result.ok) {
+        installingUntil = Date.now() + 5 * 60 * 1000;
+        installLeft = false;
         panel.className = "send-result ok";
         byId("send-summary").innerHTML = "<strong>Sent.</strong> Now watch the station's screen.";
         byId("send-guide").hidden = false;
-      } else if (result.cancelled) {
-        byId("send-summary").textContent = result.error;
-      } else {
+        panel.showModal();
+      } else if (!result.cancelled) {  // cancelling the password dialog needs no message
         panel.className = "send-result failed";
         byId("send-summary").textContent = `Not sent: ${result.error}`;
         byId("send-guide").hidden = !/write|station display/i.test(result.error);
+        panel.showModal();
       }
     } catch (error) {
-      panel.hidden = false;
       panel.className = "send-result failed";
       byId("send-summary").textContent = `Not sent: ${error.message}`;
+      panel.showModal();
     } finally {
       sending = false;
       sendButton.classList.remove("working");
