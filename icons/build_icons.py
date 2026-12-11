@@ -3,9 +3,9 @@
 The icon has three hand-tuned designs, because one drawing can't stay crisp at
 every size:
 
-  tc22-firmware-tool.svg     48 px and up: detailed station, outlined knob
-  tc22-firmware-tool-32.svg  24-32 px: bolder lines snapped to the pixel grid
-  tc22-firmware-tool-16.svg  16 px: thinnest outline, brightest screen
+  tc22-firmware-tool.svg     48 px and up: full detail (aluminum grain, knob chamfer, clay arrow)
+  tc22-firmware-tool-32.svg  24-32 px: simplified and snapped to the pixel grid
+  tc22-firmware-tool-16.svg  16 px: simplest, knob as a dot
 
 This writes, next to itself:
 
@@ -80,10 +80,13 @@ def render(jobs, workdir):
         inner = round(size * 824 / 1024) if padded else size
         offset = (size - inner) // 2
         svg = (HERE / design(inner)).read_text()
+        # Mac icons carry the soft shadow under the tile that Apple's template uses.
+        shadow = (f"filter:drop-shadow(0 {size * 0.012:.2f}px {size * 0.012:.2f}px rgba(0,0,0,.3));"
+                  if padded else "")
         items.append(
             f'<div style="position:absolute;left:{x}px;top:0;width:{size}px;height:{size}px">'
             f'<img src="data:image/svg+xml;base64,{_b64(svg)}" width="{inner}" height="{inner}" '
-            f'style="position:absolute;left:{offset}px;top:{offset}px"></div>'
+            f'style="position:absolute;left:{offset}px;top:{offset}px;{shadow}"></div>'
         )
         cells[(size, padded)] = x
         x += size + 8
