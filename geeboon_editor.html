@@ -1095,8 +1095,9 @@
   // ---- Step 3: send to the station ----
   const sendButton = byId("send");
   let stationConnected = false, sending = false, stationTimer;
-  // After a successful send the station has installed and asks to be unplugged; meanwhile its
-  // drive reads as not ready. That's expected, so until it's unplugged the line says what to do.
+  // After a successful send the station installs, drops off USB (or reads as not ready) and asks
+  // to be unplugged. That's expected, so the line says what to do until the station is plugged
+  // in again: it has to have gone missing first, then come back.
   let sentWaiting = false, sentLeft = false;
   // A station that was just plugged in reports problems for a few seconds (macOS hasn't
   // mounted it yet, say). A problem only shows as a warning once it has lasted this long.
@@ -1154,9 +1155,9 @@
         const reply = await (await fetch("/station")).json();
         stationConnected = reply.connected;
         const problem = reply.problem && !reply.unsupported;
-        if (sentWaiting && problem) sentLeft = true;
-        // Unplugged, or plugged back in ready after the station left USB mode: done waiting.
-        if (sentWaiting && ((!reply.connected && !reply.problem) || (reply.connected && sentLeft))) sentWaiting = false;
+        const present = reply.connected || problem;
+        if (sentWaiting && !present) sentLeft = true;
+        if (sentWaiting && present && sentLeft) sentWaiting = false;  // plugged in again
         problemSince = problem && !sentWaiting ? problemSince || Date.now() : 0;
         const settling = problem && !sentWaiting && Date.now() - problemSince < PROBLEM_GRACE;
         const [kind, text] = sentWaiting ? ["", "Sent. Unplug the station once its screen says UPDATA SUCCESS."]
@@ -1201,7 +1202,7 @@
         sentWaiting = true;
         sentLeft = false;
         panel.className = "send-result ok";
-        byId("send-summary").innerHTML = "<strong>Sent.</strong> Now watch the station's screen.";
+        byId("send-summary").innerHTML = "<strong>Sent.</strong> Check the station's screen for:";
         byId("send-guide").hidden = false;
         panel.showModal();
       } else if (!result.cancelled) {  // cancelling the password dialog needs no message
