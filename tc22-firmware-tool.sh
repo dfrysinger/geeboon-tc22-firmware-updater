@@ -7,11 +7,18 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 port=8765
-desktop_file="${XDG_DATA_HOME:-$HOME/.local/share}/applications/tc22-firmware-tool.desktop"
+data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+desktop_file="$data_home/applications/tc22-firmware-tool.desktop"
+icon_sizes="16 24 32 48 64 128 256 512"
 
 case "${1:-}" in
   --install)
     mkdir -p "$(dirname "$desktop_file")"
+    # Install each hand-tuned size into the icon theme so menus pick the sharp one.
+    for size in $icon_sizes; do
+      mkdir -p "$data_home/icons/hicolor/${size}x${size}/apps"
+      cp "$here/icons/png/$size.png" "$data_home/icons/hicolor/${size}x${size}/apps/tc22-firmware-tool.png"
+    done
     # Exec quotes the path, which may contain spaces; Terminal shows first-run setup and keeps
     # the editor running until that window is closed.
     cat > "$desktop_file" <<EOF
@@ -20,15 +27,19 @@ Type=Application
 Name=TC22 Firmware Tool
 Comment=Customize and send firmware to a Geeboon TC22 soldering station
 Exec="$here/tc22-firmware-tool.sh"
-Icon=drive-removable-media
+Icon=tc22-firmware-tool
 Terminal=true
 Categories=Utility;Electronics;
 EOF
     command -v update-desktop-database >/dev/null && update-desktop-database "$(dirname "$desktop_file")" 2>/dev/null
+    command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$data_home/icons/hicolor" 2>/dev/null
     echo "Added TC22 Firmware Tool to your applications menu."
     exit 0 ;;
   --uninstall)
     rm -f "$desktop_file"
+    for size in $icon_sizes; do
+      rm -f "$data_home/icons/hicolor/${size}x${size}/apps/tc22-firmware-tool.png"
+    done
     echo "Removed TC22 Firmware Tool from your applications menu."
     exit 0 ;;
   "") ;;

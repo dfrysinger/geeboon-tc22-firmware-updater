@@ -497,6 +497,8 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
     from unicorn import UcError
 
     template = Path(__file__).with_suffix(".html").read_bytes()
+    favicon_path = Path(__file__).with_name("icons") / "tc22-firmware-tool.ico"
+    favicon = favicon_path.read_bytes() if favicon_path.is_file() else None
     windows_transfer_directory = None
     if sys.platform == "win32":
         import geeboon_windows
@@ -549,6 +551,8 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
                 self.send_error(403)
             elif self.path == "/":
                 self.reply(200, "text/html; charset=utf-8", template)
+            elif self.path == "/favicon.ico" and favicon:
+                self.reply(200, "image/x-icon", favicon)
             elif self.path == "/settings":
                 loaded = current["firmware"]
                 settings = loaded.settings() if loaded else {"loaded": False}

@@ -14,7 +14,7 @@ The Windows File Explorer transfer was also verified on the same station, using 
 ## Quick start (macOS)
 
 1. Download stock firmware (see [Requirements](#requirements)). There is no need to unzip it.
-2. Double-click **`Make Mac App.command`** once. It builds **TC22 Firmware Tool.app** in this folder on your own Mac, so there is nothing to download or trust. It needs Apple's Command Line Tools (`xcode-select --install`). If macOS blocks the script, Control-click it and choose **Open**.
+2. Double-click **`Make Mac App.command`** once. It builds **TC22 Firmware Tool.app** in this folder on your own Mac, so there is nothing to download or trust. It needs Apple's Command Line Tools (`xcode-select --install`). If macOS blocks the script, Control-click it and choose **Open**. (Built it before the app had an icon? Run it again to pick the icon up.)
 3. In System Settings → Privacy & Security → **Full Disk Access**, click **+**, choose **TC22 Firmware Tool**, and turn it on. macOS only lets an app write straight to a USB disk with this permission, even after you enter your password. Updating the project with `git pull` keeps the permission; rebuilding the app or moving the folder needs it granted again.
 4. Open **TC22 Firmware Tool**. The first launch sets up Python (a minute or two, with a progress bar), then shows **Drop the firmware here**.
 5. Drop the firmware zip as you downloaded it, the `.bin` inside it, or a `.gbn` theme. The editor checks it and opens the customizer, with a live preview drawn by that firmware's own renderer. Customizing is optional.
@@ -42,7 +42,7 @@ To build the downloadable zip from a source checkout, double-click **`Make Windo
 
 The Windows app, direct raw-sector transfer, native file picker and Save As flow, startup-error display, and process cleanup were tested on this Windows machine. The raw transfer completed on a real TC22 with `UPDATA SUCCESS!`, a normal reboot, and the expected 1.31 theme.
 
-**Linux:** run `./tc22-firmware-tool.sh --install` once to add **TC22 Firmware Tool** to your applications menu, then open it from there. The first run sets up Python in `.venv` (on Debian or Ubuntu this needs `sudo apt install python3-venv`); the editor then opens in your browser. Close its terminal window to quit.
+**Linux:** run `./tc22-firmware-tool.sh --install` once to add **TC22 Firmware Tool** to your applications menu, then open it from there. (Installed before the app had an icon? Run `--install` again.) The first run sets up Python in `.venv` (on Debian or Ubuntu this needs `sudo apt install python3-venv`); the editor then opens in your browser. Close its terminal window to quit.
 
 The Linux editor finds the station by its USB identity, unmounts it, and writes the same sectors in the same order as macOS, straight to the device (`O_DIRECT`). Your desktop asks for your password (polkit). Without `pkexec`, save the file and run `sudo python3 geeboon_flash.py --write file.gbn`. This was tested on a real station from Debian 12 (Xfce, in a UTM virtual machine with the station passed through over USB).
 

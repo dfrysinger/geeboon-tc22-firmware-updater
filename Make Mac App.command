@@ -20,7 +20,8 @@ fi
 
 echo "Building TC22 Firmware Tool.app…"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp icons/tc22-firmware-tool.icns "$app/Contents/Resources/"
 xcrun swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos12.0" -o "$app/Contents/MacOS/TC22FirmwareTool" macos/TC22FirmwareTool.swift
 
 plist="$app/Contents/Info.plist"
@@ -28,6 +29,7 @@ plutil -create xml1 "$plist"
 plutil -insert CFBundleExecutable -string TC22FirmwareTool "$plist"
 plutil -insert CFBundleIdentifier -string io.github.dfrysinger.tc22-firmware-tool "$plist"
 plutil -insert CFBundleName -string "TC22 Firmware Tool" "$plist"
+plutil -insert CFBundleIconFile -string tc22-firmware-tool "$plist"
 plutil -insert CFBundlePackageType -string APPL "$plist"
 plutil -insert CFBundleShortVersionString -string 1.0 "$plist"
 plutil -insert CFBundleVersion -string 1 "$plist"

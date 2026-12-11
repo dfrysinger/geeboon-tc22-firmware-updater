@@ -8,12 +8,18 @@
     <AssemblyName>TC22 Firmware Tool</AssemblyName>
     <RootNamespace>TC22FirmwareTool</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\icons\tc22-firmware-tool.ico</ApplicationIcon>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <WebView2Version>1.0.4370.26</WebView2Version>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The window and taskbar icon: all sizes, so the title bar gets the hand-tuned 16 px one. -->
+    <EmbeddedResource Include="..\..\icons\tc22-firmware-tool.ico" LogicalName="tc22-firmware-tool.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference

@@ -27,6 +27,13 @@ internal sealed class MainForm : Form
     public MainForm(string projectDirectory)
     {
         Text = "TC22 Firmware Tool";
+        using (var icon = typeof(MainForm).Assembly.GetManifestResourceStream("tc22-firmware-tool.ico"))
+        {
+            if (icon is not null)
+            {
+                Icon = new Icon(icon);
+            }
+        }
         Width = 1180;
         Height = 900;
         MinimumSize = new Size(800, 640);
