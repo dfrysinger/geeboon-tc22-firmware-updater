@@ -7,7 +7,6 @@
 <style>
   :root { color-scheme: dark; font: 16px system-ui; background: #11151a; color: #eef3f8; }
   body { max-width: 940px; margin: auto; padding: 24px; }
-  h1 { margin-bottom: 4px; }
   p, small { color: #bfccd7; }
   main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr); gap: 22px; }
   section, fieldset { border: 1px solid #495462; border-radius: 10px; padding: 16px; }
@@ -55,8 +54,17 @@
   .swatch.solid { background: #3b82f6; }
   .swatch.linear { background: linear-gradient(180deg, #3b82f6, #0b1220); }
   .swatch.radial { background: radial-gradient(#3b82f6, #0b1220 75%); }
-  .tabs { display: flex; flex-wrap: wrap; margin-bottom: 10px; border-bottom: 1px solid #495462; }
-  .tabs button { margin: 0 0 -1px; padding: 7px 10px; background: none; color: #bfccd7; font-size: 14px;
+  /* One row that scrolls sideways when narrow; the baseline is drawn inside so the selected tab can cover it. */
+  .tabs { display: flex; overflow-x: auto; scrollbar-width: none; margin-bottom: 10px; box-shadow: inset 0 -1px #495462; }
+  .tabs::-webkit-scrollbar { display: none; }
+  /* Fade whichever end has more tabs scrolled out of view. */
+  .tabs.more-end { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), #0000);
+                   mask-image: linear-gradient(to right, #000 calc(100% - 36px), #0000); }
+  .tabs.more-start { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 36px), #0000);
+                     mask-image: linear-gradient(to left, #000 calc(100% - 36px), #0000); }
+  .tabs.more-start.more-end { -webkit-mask-image: linear-gradient(to right, #0000, #000 36px calc(100% - 36px), #0000);
+                              mask-image: linear-gradient(to right, #0000, #000 36px calc(100% - 36px), #0000); }
+  .tabs button { flex: none; white-space: nowrap; margin: 0; padding: 7px 10px; background: none; color: #bfccd7; font-size: 14px;
                  border: 1px solid transparent; border-radius: 6px 6px 0 0; }
   .tabs button[aria-selected="true"] { color: #eef3f8; background: #1b2530;
                                        border-color: #495462 #495462 #1b2530; }
@@ -217,10 +225,16 @@
              transition: width 200ms; }
   #message:empty { display: none; }
   #message.error { color: #ffadad; }
-  @media (max-width: 710px) { main { grid-template-columns: 1fr; } }
+  /* One column when narrow, preview first so edits show right above the controls. */
+  @media (max-width: 710px) { main { grid-template-columns: 1fr; } #preview-panel { order: -1; margin-bottom: 0; } }
   /* Step 1: choose firmware. */
-  #subtitle { color: #bfccd7; }
-  .quiet.inline { display: inline; padding: 0 2px; margin-left: 6px; font-size: inherit; }
+  /* The loaded firmware: one slim line above the editor. */
+  .firmware-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; padding: 7px 8px 7px 14px;
+                  border: 1px solid #2c3744; border-radius: 10px; background: #141a21; font-size: 14px; }
+  .firmware-bar[hidden] { display: none; }
+  .firmware-bar .label { color: #eef3f8; font-weight: 600; white-space: nowrap; }
+  .firmware-bar .file { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #93a1ae; }
+  .firmware-bar button { flex: none; padding: 5px 10px; font-size: 14px; }
   .dropzone { display: grid; justify-items: center; gap: 8px; padding: 64px 24px; text-align: center; cursor: pointer;
               border: 2px dashed #495462; border-radius: 16px; background: #141a21; color: #bfccd7;
               transition: border-color 120ms, background 120ms; }
@@ -272,9 +286,11 @@
                   text-decoration: underline; text-underline-offset: 3px; }
 </style>
 <div class="startup" id="loading" role="status"><div class="spinner"></div><span id="loading-text">Starting…</span></div>
-<h1>TC22 Firmware Tool</h1>
-<p id="subtitle" hidden><strong id="firmware-name"></strong> (firmware <span id="firmware-version"></span>)
-  <button id="change-firmware" type="button" class="quiet inline">Change firmware</button></p>
+<div id="subtitle" class="firmware-bar" hidden>
+  <span class="label">Firmware <span id="firmware-version"></span></span>
+  <span id="firmware-name" class="file"></span>
+  <button id="change-firmware" type="button" class="quiet">Change…</button>
+</div>
 <section id="drop-view" hidden>
   <label class="dropzone" id="dropzone">
     <input id="firmware-file" type="file" accept=".zip,.bin,.gbn">
@@ -456,9 +472,18 @@
       tab.setAttribute("aria-selected", String(i === index));
       tab.tabIndex = i === index ? 0 : -1;
       if (focus && i === index) tab.focus();
+      if (i === index) tab.scrollIntoView({block: "nearest", inline: "nearest"});
     });
     update();
   }
+
+  function updateTabFade() {
+    const tabs = byId("states");
+    tabs.classList.toggle("more-start", tabs.scrollLeft > 1);
+    tabs.classList.toggle("more-end", tabs.scrollLeft + tabs.clientWidth < tabs.scrollWidth - 1);
+  }
+  byId("states").addEventListener("scroll", updateTabFade, {passive: true});
+  new ResizeObserver(updateTabFade).observe(byId("states"));
 
   function buildTabs(names) {
     stateNames = names;
@@ -476,6 +501,7 @@
       byId("states").append(tab);
     });
     selectState(0);
+    updateTabFade();
   }
   const preview = byId("preview");
   const download = byId("download");
@@ -1397,6 +1423,7 @@
       byId("editor-view").hidden = false;
       byId("subtitle").hidden = false;
       byId("firmware-name").textContent = initial.name;
+      byId("firmware-name").title = initial.name;
       for (const [name, value] of Object.entries(initial.colors)) {
         const [title, detail] = descriptions[name];
         const label = document.createElement("div");
