@@ -238,7 +238,8 @@
   .dialog dt:first-child { margin-top: 0; }
   .dialog dd { margin: 2px 0 0; color: #bfccd7; }
   .dialog h2 { margin: 0 0 14px; font-size: 17px; }
-  #station-help { margin: 4px 0 0 10px; padding: 2px 6px; }
+  #station-help { display: inline; padding: 0; margin-left: 4px; font-size: inherit; color: #93a1ae;
+                  text-decoration: underline; text-underline-offset: 3px; }
 </style>
 <div class="startup" id="loading" role="status"><div class="spinner"></div><span id="loading-text">Starting…</span></div>
 <h1>TC22 Firmware Tool</h1>
@@ -360,7 +361,7 @@
       <button id="reset" type="button" class="quiet" title="Forget your saved changes and start from the stock theme">Reset to defaults</button>
     </div>
     <p id="station" class="station" role="status"></p>
-    <button id="station-help" type="button" class="quiet" hidden>Plugged in but not showing up?</button>
+    <button id="station-help" type="button" class="quiet">I did, it's not working.</button>
     <dialog id="station-help-dialog" class="dialog" aria-labelledby="station-help-title">
       <h2 id="station-help-title">Station not showing up?</h2>
       <dl>
@@ -1153,20 +1154,29 @@
   }
 
   // Only touches the line when something changed, so the spinner keeps turning across checks.
-  function showStation(line, kind, text) {
+  // The "plug it in" line carries a link for when plugging it in didn't work.
+  const stationHelp = byId("station-help");
+  stationHelp.remove();
+  stationHelp.addEventListener("click", () => byId("station-help-dialog").showModal());
+
+  function showStation(line, kind, text, help = false) {
     const className = "station" + (kind ? ` ${kind}` : "");
-    if (line.className === className && line.textContent === text) return;
+    const state = `${className}|${text}|${help}`;
+    if (line.dataset.state === state) return;
+    line.dataset.state = state;
     line.className = className;
-    line.textContent = text;
+    const body = document.createElement("span");
+    body.textContent = text;
+    if (help) body.append(" ", stationHelp);
+    const parts = [body];
     if (kind === "waiting") {
       const spinner = document.createElement("span");
       spinner.className = "station-spinner";
       spinner.setAttribute("aria-hidden", "true");
-      line.prepend(spinner);
+      parts.unshift(spinner);
     }
+    line.replaceChildren(...parts);
   }
-
-  byId("station-help").addEventListener("click", () => byId("station-help-dialog").showModal());
 
   async function checkStation() {
     clearTimeout(stationTimer);
@@ -1185,10 +1195,8 @@
           : reply.connected ? ["connected", "Station connected and ready."]
           : settling ? ["waiting", "Checking the station…"]
           : problem ? ["problem", reply.problem]
-          : ["", reply.problem || "To send, plug the station's front USB-C port into this computer and wait for USB ON on its screen."];
-        showStation(line, kind, text);
-        // The "plug it in" line gets a way out for when plugging it in didn't work.
-        byId("station-help").hidden = Boolean(kind || sentWaiting || reply.problem);
+          : ["", reply.problem || "To send, plug the station's front USB-C port into this computer."];
+        showStation(line, kind, text, !kind && !sentWaiting && !reply.problem);
       } catch {
         stationConnected = false;
       }
