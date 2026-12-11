@@ -94,9 +94,8 @@
   .marker[aria-pressed="true"]::before { border-bottom-color: #9de8fa; }
   .marker:focus-visible { outline: 1px solid #fff; outline-offset: 2px; }
   /* Angle dial: shows the gradient at its current angle; the needle points where it runs to. */
-  .angle-row { display: flex; align-items: center; gap: 14px; margin: 12px 0 6px; }
-  .angle-row > span:first-child { width: 5.2em; }
-  .angle-row .num { margin-left: auto; }
+  .angle-row { display: flex; align-items: center; gap: 16px; margin: 12px 0 6px; }
+  .angle-row .num { justify-self: auto; }
   .dial { position: relative; flex: none; width: 64px; height: 64px; border-radius: 50%; cursor: grab;
           border: 1px solid #607081; touch-action: none; }
   .dial:active { cursor: grabbing; }
