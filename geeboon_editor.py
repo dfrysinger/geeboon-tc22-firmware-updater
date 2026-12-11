@@ -304,8 +304,8 @@ class Firmware:
 
 
 SEND_UNSUPPORTED = (
-    "Sending from this tool works on macOS, Linux and Windows. Use Save file, then copy the "
-    "file onto the station's GEEBOON-MSD drive (see the README)."
+    "This system can customize and save a package, but live transfer is supported only on "
+    "macOS, Linux, and Windows (see the README)."
 )
 
 
@@ -315,21 +315,52 @@ def send_supported():
 
 def station_status():
     """Whether exactly one Geeboon station in USB update mode is attached. Never writes."""
+    if sys.platform == "win32":
+        import geeboon_windows
+
+        try:
+            geeboon_windows.discover()
+        except geeboon_windows.NoStation:
+            return {"connected": False, "action": "prepare"}
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            return {
+                "connected": False,
+                "action": "prepare",
+                "problem": f"The station is connected but not ready: {error}",
+            }
+        return {"connected": True, "action": "prepare"}
     if not send_supported():
-        return {"connected": False, "unsupported": True, "problem": SEND_UNSUPPORTED}
+        return {
+            "connected": False,
+            "unsupported": True,
+            "action": "unsupported",
+            "problem": SEND_UNSUPPORTED,
+        }
     import geeboon_flash
 
     try:
         geeboon_flash.station_check()
     except ValueError as error:
         if "found 0" in str(error):
-            return {"connected": False}
+            return {"connected": False, "action": "send"}
         if "found" in str(error):
-            return {"connected": False, "problem": "More than one Geeboon station is connected. Connect only one."}
-        return {"connected": False, "problem": f"The station is connected but not ready: {error}"}
+            return {
+                "connected": False,
+                "action": "send",
+                "problem": "More than one Geeboon station is connected. Connect only one.",
+            }
+        return {
+            "connected": False,
+            "action": "send",
+            "problem": f"The station is connected but not ready: {error}",
+        }
     except (OSError, subprocess.SubprocessError) as error:
-        return {"connected": False, "problem": f"Could not check for the station: {error}"}
-    return {"connected": True}
+        return {
+            "connected": False,
+            "action": "send",
+            "problem": f"Could not check for the station: {error}",
+        }
+    return {"connected": True, "action": "send"}
 
 
 def flasher_command(flasher, path):
@@ -339,8 +370,7 @@ def flasher_command(flasher, path):
         # shows the password dialog; see geeboon_flash.authopen for why not sudo.
         return [sys.executable, "-B", str(flasher), "--write", str(path)]
     if sys.platform == "win32":
-        # A plain file copy onto the drive, as File Explorer does; no elevation needed.
-        return [sys.executable, "-B", str(flasher), "--write", str(path)]
+        raise ValueError("Windows uses the guided File Explorer transfer")
     # Linux: polkit asks for the password (a desktop dialog, or the terminal without one).
     pkexec = shutil.which("pkexec")
     if pkexec is None:
@@ -361,15 +391,40 @@ def send_stage(line):
     match = re.match(r"Write (\d+)/(\d+):", line)
     if match:
         return ("writing", int(match.group(1)), int(match.group(2)))
-    if line.startswith("Copying"):
-        return ("writing", 0, 0)
     return None
 
 
-def send_to_station(package, progress=lambda stage, done, total: None):
-    """Write a theme package to the station via geeboon_flash.py. Returns a dict describing the outcome.
+def send_to_station(package, progress=lambda stage, done, total: None,
+                    windows_transfer_directory=None):
+    """Run the verified platform action for one theme package.
 
-    progress(stage, done, total) is called as the flasher reports each step."""
+    macOS and Linux deliver it. Windows stages it locally and opens two Explorer views.
+    progress(stage, done, total) is called as the action reports each step.
+    """
+    if sys.platform == "win32":
+        import geeboon_windows
+
+        progress("station", 0, 0)
+        try:
+            source, root = geeboon_windows.prepare_transfer(
+                package, windows_transfer_directory
+            )
+        except geeboon_windows.NoStation:
+            return {
+                "ok": False,
+                "error": (
+                    "The station isn't connected. Plug it in and wait for USB ON, "
+                    "then open the transfer folders again."
+                ),
+            }
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            return {"ok": False, "error": str(error)}
+        return {
+            "ok": True,
+            "prepared": True,
+            "package": str(source),
+            "station": str(root),
+        }
     if not send_supported():
         return {"ok": False, "error": SEND_UNSUPPORTED}
     flasher = Path(__file__).with_name("geeboon_flash.py")
@@ -429,7 +484,11 @@ def serve(firmware, port, open_browser=True):
     from unicorn import UcError
 
     template = Path(__file__).with_suffix(".html").read_bytes()
-    current = {"firmware": firmware}
+    transfer_directory = tempfile.TemporaryDirectory(prefix="geeboon-transfer-")
+    current = {
+        "firmware": firmware,
+        "windows_transfer_directory": Path(transfer_directory.name),
+    }
     # The send in progress, if any. A send can wait minutes on the password dialog,
     # so it runs in the background and the page polls GET /send for its stage.
     sending = {"running": False, "stage": None, "done": 0, "total": 0, "result": None}
@@ -440,7 +499,9 @@ def serve(firmware, port, open_browser=True):
             sending.update(stage=stage, done=done, total=total)
 
         try:
-            result = send_to_station(package, progress)
+            result = send_to_station(
+                package, progress, current["windows_transfer_directory"]
+            )
         except Exception as error:  # report, never leave the page waiting
             result = {"ok": False, "error": f"unexpected error: {error}"}
         print("Send:", "ok" if result["ok"] else result["error"], flush=True)
@@ -489,6 +550,7 @@ def serve(firmware, port, open_browser=True):
             if self.headers.get_content_type() != expected:
                 self.send_error(415)
                 return
+            send_reserved = False
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if self.path == "/load":
@@ -506,6 +568,20 @@ def serve(firmware, port, open_browser=True):
                     raise ValueError("choose a firmware file first")
                 if not 0 < length <= MAX_REQUEST:
                     raise ValueError("upload is empty or exceeds 8 MiB")
+                if self.path == "/send":
+                    with send_lock:
+                        if sending["running"]:
+                            raise ValueError("a send is already in progress")
+                        sending.update(
+                            running=True, stage="checking", done=0, total=0, result=None
+                        )
+                    send_reserved = True
+                    if sys.platform == "win32":
+                        import geeboon_windows
+
+                        geeboon_windows.clear_staged_package(
+                            current["windows_transfer_directory"]
+                        )
                 payload, state = apply_edits(loaded.base, json.loads(self.rfile.read(length)))
                 if state not in loaded.states:
                     raise ValueError("this firmware has no such screen")
@@ -513,31 +589,35 @@ def serve(firmware, port, open_browser=True):
                     self.reply(200, "application/octet-stream", make_gbn(payload))
                 elif self.path == "/send":
                     package = make_gbn(payload)
-                    with send_lock:
-                        if sending["running"]:
-                            raise ValueError("a send is already in progress")
-                        sending.update(running=True, stage="checking", done=0, total=0, result=None)
                     threading.Thread(target=run_send, args=(package,), daemon=True).start()
+                    send_reserved = False
                     self.reply(200, "application/json", json.dumps({"started": True}).encode())
                 else:
                     png = base64.b64decode(png_data(render(payload, state, 300, 320, loaded.layout)))
                     self.reply(200, "image/png", png)
             except (BrokenPipeError, ConnectionResetError):
+                if send_reserved:
+                    sending.update(running=False, stage=None)
                 return
             except (ValueError, OSError, argparse.ArgumentTypeError, Image.DecompressionBombError, UcError) as error:
+                if send_reserved:
+                    sending.update(running=False, stage=None)
                 self.reply(400, "text/plain; charset=utf-8", str(error).encode())
 
-    # Threaded: a browser or web view may hold an idle connection open, which would
-    # otherwise stall every other request until it times out.
-    with ThreadingHTTPServer(("127.0.0.1", port), Editor) as server:
-        url = f"http://127.0.0.1:{server.server_port}/"
-        print(f"Open {url} — Ctrl+C to stop", flush=True)
-        if open_browser:
-            webbrowser.open(url)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
+    try:
+        # Threaded: a browser or web view may hold an idle connection open, which would
+        # otherwise stall every other request until it times out.
+        with ThreadingHTTPServer(("127.0.0.1", port), Editor) as server:
+            url = f"http://127.0.0.1:{server.server_port}/"
+            print(f"Open {url} — Ctrl+C to stop", flush=True)
+            if open_browser:
+                webbrowser.open(url)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+    finally:
+        transfer_directory.cleanup()
 
 
 def main():

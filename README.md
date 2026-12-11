@@ -1,12 +1,12 @@
 # Geeboon TC22 Firmware Updater and Theme Customizer
 
-Build custom Geeboon `.gbn` themes and update a TC22 directly from macOS. Themes can change the 320 × 240 background and the work, sleep, shutdown, and information text colors. (The theme file has a fifth "warning" color slot, but no known firmware draws with it.)
+Build custom Geeboon `.gbn` themes and update a TC22 from macOS, Linux, or Windows. Themes can change the 320 × 240 background and the work, sleep, shutdown, and information text colors. (The theme file has a fifth "warning" color slot, but no known firmware draws with it.)
 
 | Tool | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | `geeboon_theme.py`: build and inspect themes | Tested | Portable Python; not validated here | Portable Python; not validated here |
-| `geeboon_editor.py`: customize, preview, send | Tested on a TC22 | Tests pass in CI; send not yet tried on a station | Tested on a TC22 (Debian 12) |
-| `geeboon_flash.py`: live firmware and theme transfer | Tested on a TC22 | Copies to the drive; not yet tried on a station | Tested on a TC22 (Debian 12) |
+| `geeboon_editor.py`: customize, preview, transfer | Tested on a TC22 | Guided File Explorer transfer tested on a TC22 | Tested on a TC22 (Debian 12) |
+| `geeboon_flash.py`: live firmware and theme transfer | Tested on a TC22 | Automatic writes disabled; use the editor's guided transfer | Tested on a TC22 (Debian 12) |
 | `geeboon_replay_image.py`: offline capture replay | Tested | Portable Python; not validated here | Portable Python; not validated here |
 
 The Windows File Explorer transfer was also verified on the same station, using a stock `.bin` and a custom `.gbn`. The TC22/HC24 firmware family is recognized by the theme tool, but hardware testing was on a **TC22 only**.
@@ -32,12 +32,9 @@ Quit the app to stop the editor. It reopens the last firmware you chose. Without
 
 **Linux:** run `./tc22-firmware-tool.sh --install` once to add **TC22 Firmware Tool** to your applications menu, then open it from there. The first run sets up Python in `.venv` (on Debian or Ubuntu this needs `sudo apt install python3-venv`); the editor then opens in your browser. Close its terminal window to quit.
 
-**Windows:** run `python geeboon_editor.py` (after `pip install unicorn Pillow`).
+The Linux editor finds the station by its USB identity, unmounts it, and writes the same sectors in the same order as macOS, straight to the device (`O_DIRECT`). Your desktop asks for your password (polkit). Without `pkexec`, save the file and run `sudo python3 geeboon_flash.py --write file.gbn`. This was tested on a real station from Debian 12 (Xfce, in a UTM virtual machine with the station passed through over USB).
 
-Everything above works on both, including **Send to station**:
-
-- **Linux** finds the station by its USB identity, unmounts it, and writes the same sectors in the same order as macOS, straight to the device (`O_DIRECT`). Your desktop asks for your password (polkit). Without `pkexec`, save the file and run `sudo python3 geeboon_flash.py --write file.gbn`. Sent to a real station from Debian 12 (Xfce, in a UTM virtual machine with the station passed through over USB).
-- **Windows** copies the file onto the `GEEBOON-MSD` drive with the same Windows copy File Explorer uses, which is the transfer the macOS and Linux write order replays. No administrator rights are needed. Not yet tried on a real station.
+**Windows:** double-click **`Geeboon Theme Editor.cmd`**, or run `py -3 geeboon_editor.py` after installing `unicorn` and Pillow. **Open transfer folders** validates the exact Geeboon USB device, stages `GEEBOON.GBN` locally, selects it in one File Explorer window, and opens the verified `GEEBOON-MSD` drive in another. Drag the selected file into the station window. The editor never writes to the station on Windows; the manual File Explorer transfer is tested on a TC22 and completed with `UPDATA SUCCESS!`.
 
 ## Requirements
 
@@ -104,7 +101,7 @@ It serves <http://127.0.0.1:8765/> and opens it. The editor previews the firmwar
 - **Photo background:** **Fit** keeps the whole image and pads with black, **Fill** crops from the center without distortion, and **Stretch** resizes directly to 320 × 240. Transparent areas are composited onto black. Large images the browser can open are resized locally first; if the browser cannot open a large photo, try saving it as JPEG or PNG.
 - **Color background:** solid, linear gradient, or radial gradient. Gradients use color stops (click the bar to add one, drag to move, click to recolor or delete), an angle dial for linear, and a shape and center for radial. Gradients are dithered so the display's 16-bit color does not band.
 
-Your firmware choice, settings, photo, and open tab are saved in the browser and restored on refresh; **Reset to defaults** clears the customization. **Save file** exports a `.gbn` using the previewed settings. **Send to station** builds the same `.gbn` and runs `geeboon_flash.py --write` on it as administrator, through the macOS password dialog; nothing reaches the station without that password. The editor checks for the station every two seconds without root and never writes to it otherwise.
+Your firmware choice, settings, photo, and open tab are saved in the browser and restored on refresh; **Reset to defaults** clears the customization. **Save file** exports a `.gbn` using the previewed settings. On macOS and Linux, **Send to station** builds the same `.gbn` and runs the validated live writer with the required authorization. On Windows, **Open transfer folders** stages the package locally and opens two File Explorer views for a manual drag; the editor does not write to the station. The editor checks for the station every two seconds without writing.
 
 This optional tool executes the **firmware's own display renderer** and packages its output in a standalone HTML file. The browser controls switch between Work, Sleep, Shutdown, Scalding (1.28 and later), No tool, and Error (the over-current fault screen). No iron, USB access, or web server is needed.
 
@@ -152,14 +149,20 @@ For the tested 1.28-to-1.31 upgrade, the updater automatically starts data at se
 
 ## Transfer from Windows
 
-The editor's **Send to station** does this for you. To do it by hand: connect the station and wait for `GEEBOON-MSD` in File Explorer. Copy the extracted verified `.bin` **or** the matching `.gbn` to its root, one package at a time. Follow the same station-display and post-reboot checks above. The Mac live script is not required on Windows. Linux Live USB transfer is unverified; creating and inspecting packages is independent of the transfer method.
+1. Double-click **`Geeboon Theme Editor.cmd`** and load the stock firmware zip, `.bin`, or an existing `.gbn`.
+2. Connect the station's front USB-C port and wait for `USB ON`.
+3. Click **Open transfer folders**. The editor validates the USB device, stages the generated `GEEBOON.GBN` locally, selects it in one File Explorer window, and opens the verified `GEEBOON-MSD` drive in another.
+4. Drag the selected `GEEBOON.GBN` into the `GEEBOON-MSD` window. Do not reconnect or retry while the station is showing progress.
+5. Wait for `UPDATA SUCCESS! Please unplug USB`, unplug it, and verify the theme and **About → AppVER** after reboot.
+
+The editor intentionally does not copy to the station on Windows. Application-owned writes produced a different USB write order and stalled the tested station partway through an update; the manual File Explorer gesture is the hardware-proven path. Start a fresh update session if the station drive already contains a `.bin` or `.gbn`.
 
 ## Troubleshooting and limits
 
 - **No `USB ON` or disk:** Try the station's front port and a known data-capable USB-A–to–USB-C cable. If update mode doesn't start, try with the station's mains switch off.
 - **`Operation not permitted` on `/dev/rdisk…`, even after entering your password:** macOS privacy protection. A program may open a removable disk directly only if the app it runs in has Full Disk Access: **TC22 Firmware Tool**, or Terminal (or your terminal app) when you use the `.command` launcher or `geeboon_flash.py`. Turn it on in System Settings → Privacy & Security → Full Disk Access, quit and reopen that app, and try again.
 - **The Mac identifies the disk but refuses to write:** Read the error. The tool rejects unexpected devices, media geometry, dirty filesystem metadata, and unknown firmware hashes. Reconnect into a clean update session before a new attempt. Don't format the drive.
-- **A write fails or stops partway:** Check the station display. Leave it connected if it is showing progress. There is no automatic retry. If normal boot and USB update mode are available, the known Windows stock transfer is an alternative. There is no tested recovery procedure here for a damaged bootloader.
+- **A write fails or stops partway:** Check the station display. Leave it connected if it is showing progress. There is no automatic retry. If normal boot and USB update mode are available, the known Windows File Explorer stock transfer is an alternative. There is no tested recovery procedure here for a damaged bootloader.
 - **An ordinary Mac copy finishes but nothing happens:** This occurred in testing. The raw updater sends metadata and data in the order observed in successful Windows transfers. Do not copy or raw-write an `.img` to the station.
 
 The USB media reports **256 × 2,048-byte sectors = 512 KiB** on both Windows and macOS, despite a boot sector declaring a 4 MiB FAT span. The sector-52 layout leaves **417,792 bytes** for a contiguous package; the sector-40 layout leaves **442,368 bytes**. The latter limit was verified on a disposable image, while the largest stock file tested on hardware was **411,392 bytes**. The live writer has a firmware allowlist; fitting the media does not establish hardware compatibility.

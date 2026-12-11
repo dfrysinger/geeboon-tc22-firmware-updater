@@ -1,5 +1,7 @@
 import contextlib
 import io
+import json
+import os
 import struct
 import subprocess
 import sys
@@ -9,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import geeboon_flash as flash
+import geeboon_windows as windows
 
 
 def _no_real_authopen(*args, **kwargs):
@@ -310,24 +313,277 @@ class LinuxTests(unittest.TestCase):
                              ["/media/me/GEEBOON-MSD", "/mnt/with space"])
 
 
-class WindowsTests(unittest.TestCase):
-    def test_needs_a_fresh_update_session(self):
-        with patch.object(flash.os, "listdir", return_value=["READY.TXT", "System Volume Information"]):
-            flash.windows_check_clean("E:\\")
-        with patch.object(flash.os, "listdir", return_value=["READY.TXT", "THEME.GBN"]):
-            with self.assertRaisesRegex(ValueError, "fresh update session"):
-                flash.windows_check_clean("E:\\")
+def windows_discovery():
+    relation = r"USBSTOR\Disk&Ven_GEEBOON&Prod_Upgrade_Tool&Rev_1.0\GEEBOON&0"
+    volume = "\\\\?\\Volume{b11a3962-df7b-11f1-a3da-f42679811671}\\"
+    return {
+        "usb": [{
+            "instanceId": r"USB\VID_0484&PID_5722\GEEBOON",
+            "status": "OK",
+            "relations": [relation],
+        }],
+        "disks": [{
+            "pnpDeviceId": relation,
+            "serialNumber": "GEEBOON",
+            "interfaceType": "USB",
+            "index": 1,
+            "size": replay.IMAGE_SIZE,
+            "bytesPerSector": replay.SECTOR,
+            "disk": {
+                "number": 1,
+                "busType": "USB",
+                "operationalStatus": ["Online"],
+                "healthStatus": "Healthy",
+                "size": replay.IMAGE_SIZE,
+                "logicalSectorSize": replay.SECTOR,
+                "physicalSectorSize": replay.SECTOR,
+                "isBoot": False,
+                "isSystem": False,
+                "isReadOnly": False,
+                "isOffline": False,
+            },
+            "partitions": [{
+                "diskNumber": 1,
+                "isBoot": False,
+                "isSystem": False,
+                "driveLetter": "E",
+            }],
+            "volumes": [{
+                "driveLetter": "E",
+                "path": volume,
+                "fileSystem": "FAT",
+                "fileSystemLabel": "GEEBOON-MSD",
+                "driveType": "Removable",
+            }],
+        }],
+    }
 
-    @unittest.skipUnless(sys.platform == "win32", "calls the Windows copy API")
-    def test_copies_the_package_onto_the_drive(self):
-        with tempfile.TemporaryDirectory() as drive, tempfile.TemporaryDirectory() as source:
-            (Path(drive) / "READY.TXT").write_text("ready")
-            package = Path(source) / "theme.gbn"
-            package.write_bytes(b"\x5a" * 5000)
-            flash.windows_copy(drive + "\\", package)
-            self.assertEqual((Path(drive) / "theme.gbn").read_bytes(), package.read_bytes())
-            with self.assertRaisesRegex(ValueError, "fresh update session"):
-                flash.windows_copy(drive + "\\", package)  # never overwrites or stacks packages
+
+class WindowsDiscoveryTests(unittest.TestCase):
+    def test_valid_discovery_binds_usb_disk_and_volume_guid(self):
+        station = windows.parse_discovery(windows_discovery())
+        self.assertEqual(station.disk_number, 1)
+        self.assertEqual(station.drive_letter, "E")
+        self.assertEqual(station.volume_path,
+                         "\\\\?\\Volume{b11a3962-df7b-11f1-a3da-f42679811671}\\")
+
+    def test_no_station_is_distinct_from_an_unsafe_station(self):
+        with self.assertRaises(windows.NoStation):
+            windows.parse_discovery({"usb": [], "disks": []})
+        with self.assertRaisesRegex(ValueError, "exactly one Geeboon USB device"):
+            data = windows_discovery()
+            data["usb"].append(dict(data["usb"][0]))
+            windows.parse_discovery(data)
+
+    def test_every_identity_layer_fails_closed(self):
+        mutations = {
+            "USB identity": lambda data: data["usb"][0].update(instanceId="USB\\VID_0000&PID_0000\\X"),
+            "USB status": lambda data: data["usb"][0].update(status="Error"),
+            "USB relation": lambda data: data["usb"][0].update(relations=["USBSTOR\\OTHER"]),
+            "disk serial": lambda data: data["disks"][0].update(serialNumber="OTHER"),
+            "disk interface": lambda data: data["disks"][0].update(interfaceType="SATA"),
+            "physical size": lambda data: data["disks"][0]["disk"].update(size=1048576),
+            "logical sector": lambda data: data["disks"][0]["disk"].update(logicalSectorSize=512),
+            "physical sector": lambda data: data["disks"][0]["disk"].update(physicalSectorSize=512),
+            "boot disk": lambda data: data["disks"][0]["disk"].update(isBoot=True),
+            "system disk": lambda data: data["disks"][0]["disk"].update(isSystem=True),
+            "read-only disk": lambda data: data["disks"][0]["disk"].update(isReadOnly=True),
+            "offline disk": lambda data: data["disks"][0]["disk"].update(isOffline=True),
+            "partition count": lambda data: data["disks"][0].update(partitions=[]),
+            "partition drive": lambda data: data["disks"][0]["partitions"][0].update(driveLetter=None),
+            "volume label": lambda data: data["disks"][0]["volumes"][0].update(fileSystemLabel="OTHER"),
+            "volume filesystem": lambda data: data["disks"][0]["volumes"][0].update(fileSystem="NTFS"),
+            "volume type": lambda data: data["disks"][0]["volumes"][0].update(driveType="Fixed"),
+            "volume path": lambda data: data["disks"][0]["volumes"][0].update(path="E:\\"),
+        }
+        for field, mutate in mutations.items():
+            with self.subTest(field=field):
+                data = json.loads(json.dumps(windows_discovery()))
+                mutate(data)
+                with self.assertRaises(ValueError):
+                    windows.parse_discovery(data)
+
+    def test_no_station_script_result_skips_storage_records(self):
+        with patch.object(windows.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = '{"usb":[],"disks":[]}'
+            run.return_value.stderr = ""
+            with self.assertRaises(windows.NoStation):
+                windows.discover()
+        command = run.call_args.args[0]
+        encoded = command[command.index("-EncodedCommand") + 1]
+        script = windows.base64.b64decode(encoded).decode("utf-16le")
+        self.assertLess(script.index("return [pscustomobject]@{ usb = @(); disks = @() }"),
+                        script.index("Get-CimInstance"))
+        self.assertEqual(run.call_args.kwargs["timeout"], 20)
+
+
+class WindowsTransferTests(unittest.TestCase):
+    def station(self):
+        return windows.Station("usb", "disk", 1, "E", "volume")
+
+    def test_prepare_stages_exact_package_and_opens_only_two_explorer_views(self):
+        package = bytes(range(256)) * 16
+        with tempfile.TemporaryDirectory() as directory, \
+                tempfile.TemporaryDirectory() as station:
+            root = Path(station)
+            (root / "READY.TXT").write_bytes(b"")
+            explorer = Path(r"C:\Windows\explorer.exe")
+            with (
+                patch.object(windows, "discover", return_value=self.station()),
+                patch.object(windows, "_station_root", return_value=root),
+                patch.object(windows, "_system_explorer", return_value=explorer),
+                patch.object(windows.subprocess, "Popen") as launch,
+            ):
+                source, opened_root = windows.prepare_transfer(package, directory)
+            self.assertEqual(source.read_bytes(), package)
+            self.assertEqual(opened_root, root)
+            self.assertEqual([call.args[0] for call in launch.call_args_list], [
+                [str(explorer), f"/select,{source}"],
+                [str(explorer), str(root)],
+            ])
+            self.assertTrue(all(call.kwargs == {"shell": False}
+                                for call in launch.call_args_list))
+            self.assertEqual([item.name for item in root.iterdir()], ["READY.TXT"])
+
+    def test_station_root_is_used_only_for_reading_and_explorer(self):
+        class GuardedRoot:
+            def __init__(self, path):
+                self.path = path
+
+            def __fspath__(self):
+                return os.fspath(self.path)
+
+            def __str__(self):
+                return str(self.path)
+
+            def __truediv__(self, other):
+                raise AssertionError(f"station mutation path requested: {other}")
+
+        with tempfile.TemporaryDirectory() as directory, \
+                tempfile.TemporaryDirectory() as station:
+            root_path = Path(station)
+            (root_path / "READY.TXT").write_bytes(b"")
+            root = GuardedRoot(root_path)
+            with (
+                patch.object(windows, "discover", return_value=self.station()),
+                patch.object(windows, "_station_root", return_value=root),
+                patch.object(windows.subprocess, "Popen"),
+            ):
+                windows.prepare_transfer(b"package", directory)
+            self.assertEqual([item.name for item in root_path.iterdir()], ["READY.TXT"])
+
+    def test_prepare_runs_fixed_discovery_before_explorer(self):
+        fixture = subprocess.CompletedProcess(
+            ["powershell"], 0, json.dumps(windows_discovery()), ""
+        )
+        with tempfile.TemporaryDirectory() as directory, \
+                tempfile.TemporaryDirectory() as station:
+            root = Path(station)
+            explorer = Path(r"C:\Windows\explorer.exe")
+            with (
+                patch.object(windows, "_station_root", return_value=root),
+                patch.object(windows, "_system_explorer", return_value=explorer),
+                patch.object(windows.subprocess, "run", return_value=fixture) as discover,
+                patch.object(windows.subprocess, "Popen") as launch,
+            ):
+                windows.prepare_transfer(b"package", directory)
+        command = discover.call_args.args[0]
+        self.assertEqual(command[0], str(windows._system_powershell()))
+        self.assertEqual(command[-2], "-EncodedCommand")
+        self.assertEqual(windows.base64.b64decode(command[-1]).decode("utf-16le"),
+                         windows.POWERSHELL_SCRIPT)
+        self.assertEqual(launch.call_count, 2)
+
+    def test_existing_update_file_blocks_staging_and_explorer(self):
+        for name in ("OLD.BIN", "old.gbn"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory, \
+                    tempfile.TemporaryDirectory() as station:
+                root = Path(station)
+                (root / name).write_bytes(b"old")
+                with (
+                    patch.object(windows, "discover", return_value=self.station()),
+                    patch.object(windows, "_station_root", return_value=root),
+                    patch.object(windows.subprocess, "Popen") as launch,
+                ):
+                    with self.assertRaisesRegex(ValueError, "already contains"):
+                        windows.prepare_transfer(b"package", directory)
+                launch.assert_not_called()
+                self.assertFalse(windows.staged_path(directory).exists())
+
+    def test_clear_staged_package_removes_only_the_owned_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            staged = windows.staged_path(folder)
+            other = folder / "keep.txt"
+            staged.write_bytes(b"old")
+            other.write_bytes(b"keep")
+            self.assertEqual(windows.clear_staged_package(folder), staged)
+            self.assertFalse(staged.exists())
+            self.assertEqual(other.read_bytes(), b"keep")
+
+    def test_locked_staged_package_is_reported_as_stale(self):
+        with tempfile.TemporaryDirectory() as directory:
+            staged = windows.staged_path(directory)
+            staged.write_bytes(b"old")
+            with patch.object(Path, "unlink", side_effect=PermissionError("locked")):
+                with self.assertRaisesRegex(ValueError, "stale.*Do not drag"):
+                    windows.clear_staged_package(directory)
+
+    def test_failed_stage_removes_partial_file_and_opens_nothing(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                tempfile.TemporaryDirectory() as station:
+            root = Path(station)
+            with (
+                patch.object(windows, "discover", return_value=self.station()),
+                patch.object(windows, "_station_root", return_value=root),
+                patch.object(windows.os, "fsync", side_effect=OSError("disk full")),
+                patch.object(windows.subprocess, "Popen") as launch,
+            ):
+                with self.assertRaisesRegex(ValueError, "Could not stage"):
+                    windows.prepare_transfer(b"package", directory)
+            self.assertFalse(windows.staged_path(directory).exists())
+            launch.assert_not_called()
+
+    def test_failed_stage_cleanup_calls_remaining_partial_file_stale(self):
+        with tempfile.TemporaryDirectory() as directory:
+            staged = windows.staged_path(directory)
+            with (
+                patch.object(windows.os, "fsync", side_effect=OSError("disk full")),
+                patch.object(Path, "unlink", side_effect=PermissionError("locked")),
+            ):
+                with self.assertRaisesRegex(ValueError, "partial file.*stale.*Do not drag"):
+                    windows._write_staged_package(staged, b"package")
+
+    def test_discovery_and_transfer_source_have_no_station_writer(self):
+        source = Path(windows.__file__).read_text(encoding="utf-8")
+        for forbidden in (
+            "send_package", "POWERSHELL_SEND_SCRIPT", "NtCreateFile",
+            "CreateRelative", "Copy-Item", "robocopy",
+        ):
+            self.assertNotIn(forbidden, source)
+        for forbidden in (
+            "Copy-Item", "Move-Item", "Remove-Item", "Set-Content",
+            "Add-Content", "WriteAllBytes", "FileStream",
+        ):
+            self.assertNotIn(forbidden, windows.POWERSHELL_SCRIPT)
+        self.assertNotIn("$env:", windows.POWERSHELL_SCRIPT)
+        flash_source = Path(flash.__file__).read_text(encoding="utf-8")
+        for forbidden in ("windows_copy", "CopyFileW"):
+            self.assertNotIn(forbidden, flash_source)
+
+    @unittest.skipUnless(sys.platform == "win32", "requires Windows APIs")
+    def test_system_executables_ignore_spoofed_environment_paths(self):
+        powershell = windows._system_powershell()
+        explorer = windows._system_explorer()
+        with patch.dict(os.environ, {
+            "SystemRoot": r"C:\not-windows",
+            "WINDIR": r"C:\not-windows",
+        }):
+            self.assertEqual(windows._system_powershell(), powershell)
+            self.assertEqual(windows._system_explorer(), explorer)
+        self.assertTrue(powershell.is_file())
+        self.assertTrue(explorer.is_file())
 
 
 def make_zip(files):
@@ -392,8 +648,8 @@ class DropTests(unittest.TestCase):
         with patch.object(editor.sys, "platform", "darwin"):
             self.assertEqual(editor.flasher_command(flasher, path)[1:], ["-B", str(flasher), "--write", str(path)])
         with patch.object(editor.sys, "platform", "win32"):
-            self.assertEqual(editor.flasher_command(flasher, path)[1:],
-                             ["-B", str(flasher), "--write", str(path)])
+            with self.assertRaisesRegex(ValueError, "guided File Explorer"):
+                editor.flasher_command(flasher, path)
         with patch.object(editor.sys, "platform", "linux"), \
                 patch.object(editor.shutil, "which", return_value="/usr/bin/pkexec"):
             self.assertEqual(editor.flasher_command(flasher, path)[0], "/usr/bin/pkexec")
@@ -409,7 +665,6 @@ class DropTests(unittest.TestCase):
             "Waiting for authorization (password dialog)": ("password", 0, 0),
             "Validated 13 ordered writes against the live media snapshot": ("writing", 0, 13),
             "Write 6/13: sector 84, 65536 bytes": ("writing", 6, 13),
-            "Copying theme.gbn to E:\\": ("writing", 0, 0),
             "Package SHA-256: abc": None,
         }
         for line, stage in lines.items():
@@ -418,6 +673,47 @@ class DropTests(unittest.TestCase):
     def test_a_broken_zip_is_refused(self):
         with self.assertRaisesRegex(ValueError, "not a readable zip"):
             editor.unpack_firmware(b"PK\x03\x04garbage", "x.zip")
+
+    def test_windows_status_and_action_route_to_guided_transfer(self):
+        station = windows.Station("usb", "disk", 1, "E", "volume")
+        package = b"theme"
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / windows.STAGED_NAME
+            with (
+                patch.object(editor.sys, "platform", "win32"),
+                patch.object(windows, "discover", return_value=station),
+                patch.object(
+                    windows, "prepare_transfer",
+                    return_value=(source, Path("E:\\")),
+                ) as prepare,
+            ):
+                self.assertEqual(
+                    editor.station_status(),
+                    {"connected": True, "action": "prepare"},
+                )
+                result = editor.send_to_station(
+                    package, windows_transfer_directory=directory
+                )
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["prepared"])
+        prepare.assert_called_once_with(package, directory)
+
+    def test_browser_reports_preparation_without_claiming_delivery(self):
+        page = Path(editor.__file__).with_suffix(".html").read_text()
+        self.assertIn("Open transfer folders", page)
+        self.assertIn("<strong>Folders opened.</strong>", page)
+        self.assertIn("The editor did not copy anything to the station.", page)
+        self.assertIn("Not prepared", page)
+        prepared = page.index("if (result.prepared)")
+        sent = page.index("} else if (result.ok)", prepared)
+        self.assertNotIn("Sent.", page[prepared:sent])
+        self.assertNotIn("sentWaiting = true", page[prepared:sent])
+
+    def test_windows_invalidates_the_old_stage_before_building_the_package(self):
+        source = Path(editor.__file__).read_text(encoding="utf-8")
+        handler = source[source.index("def do_POST(self):"):]
+        self.assertLess(handler.index("clear_staged_package"),
+                        handler.index("apply_edits"))
 
 
 if __name__ == "__main__":

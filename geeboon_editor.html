@@ -393,6 +393,7 @@
     <dialog id="send-result" class="dialog">
       <p id="send-summary"></p>
       <div id="send-guide" hidden>
+        <p id="send-guide-intro"></p>
         <dl>
           <dt>UPDATA SUCCESS! Please unplug USB</dt><dd>Installed. Unplug it, then check About → AppVER and your theme.</dd>
           <dt>Still USB ON after a minute</dt><dd>It didn't take the file. Unplug, reconnect, and send again.</dd>
@@ -1124,9 +1125,10 @@
     byId("subtitle").hidden = false;
   });
 
-  // ---- Step 3: send to the station ----
+  // ---- Step 3: transfer to the station ----
   const sendButton = byId("send");
   let stationConnected = false, sending = false, stationTimer;
+  let stationAction = /Win/i.test(navigator.platform) ? "prepare" : "send";
   // After a successful send the station installs, drops off USB (or reads as not ready) and asks
   // to be unplugged. That's expected, so the line says what to do until the station is plugged
   // in again: it has to have gone missing first, then come back.
@@ -1135,6 +1137,10 @@
   // mounted it yet, say). A problem only shows as a warning once it has lasted this long.
   const PROBLEM_GRACE = 15000;
   let problemSince = 0;
+
+  function actionLabel() {
+    return stationAction === "prepare" ? "Open transfer folders" : "Send to station";
+  }
 
   function syncSend() {
     sendButton.disabled = download.disabled || !stationConnected || sending;
@@ -1197,17 +1203,23 @@
       try {
         const reply = await (await fetch("/station")).json();
         stationConnected = reply.connected;
+        stationAction = reply.action || stationAction;
+        sendButton.textContent = actionLabel();
         const problem = reply.problem && !reply.unsupported;
         const present = reply.connected || problem;
-        if (sentWaiting && !present) sentLeft = true;
-        if (sentWaiting && present && sentLeft) sentWaiting = false;  // plugged in again
+        if (stationAction === "send" && sentWaiting && !present) sentLeft = true;
+        if (stationAction === "send" && sentWaiting && present && sentLeft) sentWaiting = false;
         problemSince = problem && !sentWaiting ? problemSince || Date.now() : 0;
         const settling = problem && !sentWaiting && Date.now() - problemSince < PROBLEM_GRACE;
         const [kind, text] = sentWaiting ? ["", "Sent. Unplug the station once its screen says UPDATA SUCCESS."]
-          : reply.connected ? ["connected", "Station connected and ready."]
+          : reply.connected ? ["connected", stationAction === "prepare"
+            ? "Station connected. Ready to open the transfer folders."
+            : "Station connected and ready."]
           : settling ? ["waiting", "Checking the station…"]
           : problem ? ["problem", reply.problem]
-          : ["", reply.problem || "To send, plug the station's front USB-C port into this computer."];
+          : ["", reply.problem || (stationAction === "prepare"
+            ? "To prepare a transfer, plug the station's front USB-C port into this computer and wait for USB ON."
+            : "To send, plug the station's front USB-C port into this computer.")];
         showStation(line, kind, text, !kind && !sentWaiting && !reply.problem);
       } catch {
         stationConnected = false;
@@ -1241,28 +1253,39 @@
       } while (state.running || !state.result);
       const result = state.result;
       byId("send-guide").hidden = true;
-      if (result.ok) {
+      if (result.prepared) {
+        panel.className = "dialog ok";
+        byId("send-summary").innerHTML = "<strong>Folders opened.</strong> The editor did not copy anything to the station. Drag the selected <code>GEEBOON.GBN</code> into the <code>GEEBOON-MSD</code> window, then watch the station display.";
+        byId("send-guide-intro").innerHTML = "After you drag the file, <strong>the station's own screen tells you whether it installed:</strong>";
+        byId("send-guide").hidden = false;
+        panel.showModal();
+      } else if (result.ok) {
         sentWaiting = true;
         sentLeft = false;
         panel.className = "dialog ok";
         byId("send-summary").innerHTML = "<strong>Sent.</strong> Check the station's screen for:";
+        byId("send-guide-intro").textContent = "";
         byId("send-guide").hidden = false;
         panel.showModal();
       } else if (!result.cancelled) {  // cancelling the password dialog needs no message
         panel.className = "dialog failed";
-        byId("send-summary").textContent = `Not sent: ${result.error}`;
-        byId("send-guide").hidden = !/write|station display/i.test(result.error);
+        byId("send-summary").textContent = `${stationAction === "prepare" ? "Not prepared" : "Not sent"}: ${result.error}`;
+        byId("send-guide").hidden = stationAction === "prepare"
+          || !/write|station display/i.test(result.error);
         panel.showModal();
       }
     } catch (error) {
       panel.className = "dialog failed";
-      byId("send-summary").textContent = `Not sent: ${error.message}`;
+      byId("send-summary").textContent = stationAction === "prepare"
+        ? `Could not prepare transfer: ${error.message}`
+        : `Not sent: ${error.message}`;
+      byId("send-guide").hidden = true;
       panel.showModal();
     } finally {
       sending = false;
       sendButton.classList.remove("working");
       sendButton.parentElement.classList.remove("sending");
-      sendButton.textContent = "Send to station";
+      sendButton.textContent = actionLabel();
       checkStation();
     }
   });

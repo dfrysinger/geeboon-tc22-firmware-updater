@@ -232,64 +232,12 @@ def linux_flash(identity, build_plan, write):
     print("All writes returned successfully. Check the station for UPDATA SUCCESS!")
 
 
-# ---- Windows ----
-# Geeboon's own procedure on Windows is a plain copy onto the GEEBOON-MSD drive,
-# and the macOS/Linux write order is a replay of exactly that transfer. So on
-# Windows the package is copied with CopyFileW, as File Explorer does.
-
-def windows_drive():
-    import ctypes
-
-    kernel32 = ctypes.windll.kernel32
-    kernel32.SetErrorMode(1)  # SEM_FAILCRITICALERRORS: no dialogs for empty card readers
-    mask = kernel32.GetLogicalDrives()
-    found = []
-    for index in range(26):
-        if not mask >> index & 1:
-            continue
-        root = f"{chr(65 + index)}:\\"
-        if kernel32.GetDriveTypeW(root) != 2:  # DRIVE_REMOVABLE
-            continue
-        label = ctypes.create_unicode_buffer(261)
-        filesystem = ctypes.create_unicode_buffer(261)
-        if not kernel32.GetVolumeInformationW(root, label, 261, None, None, None, filesystem, 261):
-            continue
-        if label.value.upper() != "GEEBOON-MSD":
-            continue
-        total = ctypes.c_ulonglong()
-        if not kernel32.GetDiskFreeSpaceExW(root, None, ctypes.byref(total), None):
-            continue
-        found.append((root, filesystem.value, total.value))
-    if len(found) != 1:
-        raise ValueError(f"expected exactly one Geeboon USB disk; found {len(found)}")
-    root, filesystem, total = found[0]
-    if not filesystem.upper().startswith("FAT") or not 0 < total <= IMAGE_SIZE:
-        raise ValueError("Geeboon disk check failed: filesystem or size")
-    return root
-
-
-def windows_check_clean(root):
-    names = {name.upper() for name in os.listdir(root)} - {"SYSTEM VOLUME INFORMATION"}
-    if names != {"READY.TXT"}:
-        raise ValueError("the station's drive is not in a fresh update session; "
-                         "unplug it, reconnect, wait for USB ON, and try again")
-
-
-def windows_copy(root, source):
-    import ctypes
-
-    windows_check_clean(root)
-    target = os.path.join(root, source.name)
-    print(f"Copying {source.name} to {root}", flush=True)
-    if not ctypes.windll.kernel32.CopyFileW(str(source), target, True):
-        raise ValueError(f"copy failed: {ctypes.WinError()}; check the station display")
-    print("Copy finished. Check the station for UPDATA SUCCESS!")
-
-
 def station_check():
     """Raise ValueError unless exactly one station in update mode is attached. Never writes."""
     if sys.platform == "win32":
-        windows_check_clean(windows_drive())
+        import geeboon_windows
+
+        geeboon_windows.discover()
     elif sys.platform.startswith("linux"):
         linux_identify()
     else:
@@ -496,12 +444,18 @@ def main():
             else:
                 alternate_layout = args.installed_version == "1.28"
         if sys.platform == "win32":
-            root = windows_drive()
-            windows_check_clean(root)
-            print(f"Verified GEEBOON-MSD at {root} (fresh update session)", flush=True)
+            import geeboon_windows
+
+            station = geeboon_windows.discover()
+            print(f"Verified GEEBOON-MSD at {station.drive_letter}:\\ "
+                  f"(USB 0484:5722, 512 KiB)", flush=True)
             if args.write:
-                print(f"Package SHA-256: {digest(package)}", flush=True)
-                windows_copy(root, args.package)
+                raise ValueError(
+                    "automatic Windows writes are disabled; use the editor's "
+                    "Open transfer folders action and drag GEEBOON.GBN in File Explorer"
+                )
+            if args.read_media:
+                raise ValueError("raw media reads are not supported on Windows")
             return
         if sys.platform.startswith("linux"):
             identity, _ = linux_identify()

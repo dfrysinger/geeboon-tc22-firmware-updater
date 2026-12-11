@@ -1,0 +1,97 @@
+{
+  "revision": "windows-support-decisions-r3",
+  "objective": "Add safe Windows station detection and make the hardware-proven manual File Explorer transfer as easy as possible.",
+  "events": [
+    {
+      "event_id": "windows-send-transport",
+      "question": "For Windows, should Send to station use the normal mounted-drive copy that was already proved on hardware, rather than raw disk writes?",
+      "recommended_answer": "Yes. Detect the exact station and copy the generated package through the mounted Windows filesystem without administrator access.",
+      "answer": "yes",
+      "context": "The user approved using the hardware-proven Windows File Explorer transfer behavior instead of extending the macOS raw-disk writer to Windows.",
+      "authority": "top-level product decision",
+      "resolved": true
+    },
+    {
+      "event_id": "windows-launcher",
+      "question": "Should this change also add a double-click Windows launcher comparable to the existing macOS launcher?",
+      "recommended_answer": "Yes. Create a private virtual environment, install the existing dependencies, and open the editor.",
+      "answer": "yes",
+      "context": "The launcher is part of making the existing browser editor usable by a normal Windows user without terminal setup.",
+      "authority": "scoped product decision",
+      "resolved": true
+    },
+    {
+      "event_id": "existing-package-refusal",
+      "question": "If GEEBOON-MSD already contains a .bin or .gbn, should Send to station refuse to overwrite it and tell the user to reconnect the station?",
+      "recommended_answer": "Yes. A fresh update session should be clean; do not replace an unknown or partly written package.",
+      "answer": "yes, and that sounds like a cross platform feature maybe?",
+      "context": "The user approved fail-closed refusal and asked that the clean-session rule be treated as a cross-platform behavior where the platform path can enforce it.",
+      "authority": "scoped safety decision",
+      "resolved": true
+    },
+    {
+      "event_id": "delivery-result-authority",
+      "question": "After Windows finishes and flushes the file, should the editor report Delivered-check the station for UPDATA SUCCESS without treating USB disconnection as proof of installation?",
+      "recommended_answer": "Yes. The station display is the authority for installation success.",
+      "answer": "yes",
+      "context": "A completed host copy proves delivery only. The device display and post-reboot behavior prove installation.",
+      "authority": "top-level acceptance decision",
+      "resolved": true
+    },
+    {
+      "event_id": "live-windows-proof",
+      "question": "May the final hardware test send the already verified corrected black theme to the connected TC22, followed by user confirmation of UPDATA SUCCESS and the expected theme after reboot?",
+      "recommended_answer": "Yes. This proves the real Windows button path rather than only detection and mocked copy behavior.",
+      "answer": "yes",
+      "context": "The user explicitly authorized a live firmware/theme transfer for final proof.",
+      "authority": "task-specific authorization",
+      "resolved": true
+    },
+    {
+      "event_id": "public-tool-wrong-volume-boundary",
+      "question": "May the public Windows tool accept a small drive-letter reassignment risk in exchange for an automatic copy?",
+      "recommended_answer": "No. A public tool must not write package bytes to another removable drive if the station disconnects and Windows reuses its drive letter.",
+      "answer": "i dont understand the risk and I want this to be a public open source tool for anyone to use",
+      "context": "The user rejected treating a low-probability wrong-volume write as an acceptable personal-machine tradeoff and established public users as the supported audience.",
+      "authority": "top-level product and safety decision",
+      "resolved": true
+    },
+    {
+      "event_id": "handle-relative-probe-choice",
+      "question": "Should the next step retain File Explorer as the Windows sender, or run a harmless identity-bound write experiment before deciding?",
+      "recommended_answer": "Run the harmless experiment. It can prove whether Windows permits child creation relative to an already-open validated station directory without sending firmware.",
+      "answer": "2",
+      "context": "The probe created, flushed, and handle-deleted a 34-byte .TMP on the validated TC22 volume. It sent no firmware.",
+      "authority": "task-specific diagnostic authorization",
+      "resolved": true
+    },
+    {
+      "event_id": "handle-relative-design-authorization",
+      "question": "After the identity-bound probe passes, should the work order be revised and reviewed around that mechanism before another firmware attempt?",
+      "recommended_answer": "Yes. Specify exact handle-relative creation, no-overwrite behavior, result semantics, checks, rollback, and live proof before implementation resumes.",
+      "answer": "proceed with that then",
+      "context": "The user authorized design and review of the handle-relative Windows writer. This does not itself authorize skipping design gates or treating the probe as firmware proof.",
+      "authority": "task-specific design authorization",
+      "resolved": true
+    },
+    {
+      "event_id": "windows-guided-explorer-transfer",
+      "question": "Should Windows ship with automatic writing disabled and replace Send to station with a guided File Explorer flow that verifies the TC22, saves GEEBOON.GBN, opens the package location, and opens the station drive for a manual drag?",
+      "recommended_answer": "Yes. File Explorer is the only measured Windows writer that completes the transfer in the order the station accepts. Keep exact USB detection in the tool, but leave the final copy gesture to the user.",
+      "answer": "yes lets just make it as easy as possible, like could the button open both containing folders so its easy to drag or soemthing like that?",
+      "context": "The reviewed identity-bound automatic writer failed its live fixture after reordering FAT/root metadata. The user approved replacing Windows automatic send with the easiest safe user-assisted Explorer flow and specifically requested opening both containing folders.",
+      "authority": "top-level product and safety decision",
+      "resolved": true
+    },
+    {
+      "event_id": "windows-guided-transfer-label",
+      "question": "On Windows, should the button be renamed from Send to station to Open transfer folders so it cannot imply the file was copied automatically?",
+      "recommended_answer": "Yes. macOS can keep Send to station because it performs the transfer. Windows should name the action it actually performs and then instruct the user to drag GEEBOON.GBN into GEEBOON-MSD.",
+      "answer": "yes",
+      "context": "The user approved platform-specific wording that distinguishes the Windows preparation action from the macOS automatic transfer.",
+      "authority": "scoped product decision",
+      "resolved": true
+    }
+  ],
+  "unresolved_event_ids": []
+}
