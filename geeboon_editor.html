@@ -224,19 +224,21 @@
   .station-spinner { flex: none; width: 8px; height: 8px; border: 2px solid rgb(255 255 255 / 22%);
                      border-top-color: #bfccd7; border-radius: 50%; align-self: center;
                      animation: spin 0.8s linear infinite; }
-  .send-result { width: min(480px, calc(100vw - 48px)); padding: 20px 22px 18px; border-radius: 12px;
+  .dialog { width: min(480px, calc(100vw - 48px)); padding: 20px 22px 18px; border-radius: 12px;
                  border: 1px solid #495462; background: #141a21; color: #eef3f8; font-size: 14px;
                  box-shadow: 0 18px 50px rgb(0 0 0 / 55%); }
-  .send-result::backdrop { background: rgb(0 0 0 / 55%); }
-  .send-result #send-summary { font-size: 16px; }
-  .send-result .dialog-actions { display: flex; justify-content: flex-end; margin-top: 18px; }
-  .send-result.ok { border-color: #2f6b4b; }
-  .send-result.failed { border-color: #6b3a40; }
-  .send-result p { margin: 0 0 8px; }
-  .send-result dl { margin: 10px 0 0; }
-  .send-result dt { font-weight: 600; color: #eef3f8; margin-top: 10px; }
-  .send-result dt:first-child { margin-top: 0; }
-  .send-result dd { margin: 2px 0 0; color: #bfccd7; }
+  .dialog::backdrop { background: rgb(0 0 0 / 55%); }
+  .dialog #send-summary { font-size: 16px; }
+  .dialog .dialog-actions { display: flex; justify-content: flex-end; margin-top: 18px; }
+  .dialog.ok { border-color: #2f6b4b; }
+  .dialog.failed { border-color: #6b3a40; }
+  .dialog p { margin: 0 0 8px; }
+  .dialog dl { margin: 10px 0 0; }
+  .dialog dt { font-weight: 600; color: #eef3f8; margin-top: 10px; }
+  .dialog dt:first-child { margin-top: 0; }
+  .dialog dd { margin: 2px 0 0; color: #bfccd7; }
+  .dialog h2 { margin: 0 0 14px; font-size: 17px; }
+  #station-help { margin: 4px 0 0 10px; padding: 2px 6px; }
 </style>
 <div class="startup" id="loading" role="status"><div class="spinner"></div><span id="loading-text">Starting…</span></div>
 <h1>TC22 Firmware Tool</h1>
@@ -358,7 +360,24 @@
       <button id="reset" type="button" class="quiet" title="Forget your saved changes and start from the stock theme">Reset to defaults</button>
     </div>
     <p id="station" class="station" role="status"></p>
-    <dialog id="send-result" class="send-result">
+    <button id="station-help" type="button" class="quiet" hidden>Plugged in but not showing up?</button>
+    <dialog id="station-help-dialog" class="dialog" aria-labelledby="station-help-title">
+      <h2 id="station-help-title">Station not showing up?</h2>
+      <dl>
+        <dt>Try a USB-A cable</dt>
+        <dd>Many USB-C to USB-C cables don't work with the station. Use a USB-A to USB-C cable, or add a USB-A adapter. Charge-only cables won't work either.</dd>
+        <dt>Use the front port</dt>
+        <dd>The station takes updates through its front USB-C port.</dd>
+        <dt>Wait for USB ON</dt>
+        <dd>The station shows USB ON when it's ready. If it doesn't, try again with the station's power switch off.</dd>
+        <dt>Plug straight into this computer</dt>
+        <dd>If you're going through a hub or dock, try a port on the computer itself.</dd>
+        <dt>Connect one station at a time</dt>
+        <dd>The tool won't send while more than one is connected.</dd>
+      </dl>
+      <form method="dialog" class="dialog-actions"><button class="primary" autofocus>OK</button></form>
+    </dialog>
+    <dialog id="send-result" class="dialog">
       <p id="send-summary"></p>
       <div id="send-guide" hidden>
         <dl>
@@ -1147,6 +1166,8 @@
     }
   }
 
+  byId("station-help").addEventListener("click", () => byId("station-help-dialog").showModal());
+
   async function checkStation() {
     clearTimeout(stationTimer);
     if (!sending && !document.hidden) {
@@ -1166,6 +1187,8 @@
           : problem ? ["problem", reply.problem]
           : ["", reply.problem || "To send, plug the station's front USB-C port into this computer and wait for USB ON on its screen."];
         showStation(line, kind, text);
+        // The "plug it in" line gets a way out for when plugging it in didn't work.
+        byId("station-help").hidden = Boolean(kind || sentWaiting || reply.problem);
       } catch {
         stationConnected = false;
       }
@@ -1201,18 +1224,18 @@
       if (result.ok) {
         sentWaiting = true;
         sentLeft = false;
-        panel.className = "send-result ok";
+        panel.className = "dialog ok";
         byId("send-summary").innerHTML = "<strong>Sent.</strong> Check the station's screen for:";
         byId("send-guide").hidden = false;
         panel.showModal();
       } else if (!result.cancelled) {  // cancelling the password dialog needs no message
-        panel.className = "send-result failed";
+        panel.className = "dialog failed";
         byId("send-summary").textContent = `Not sent: ${result.error}`;
         byId("send-guide").hidden = !/write|station display/i.test(result.error);
         panel.showModal();
       }
     } catch (error) {
-      panel.className = "send-result failed";
+      panel.className = "dialog failed";
       byId("send-summary").textContent = `Not sent: ${error.message}`;
       panel.showModal();
     } finally {
