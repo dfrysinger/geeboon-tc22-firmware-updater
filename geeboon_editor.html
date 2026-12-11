@@ -219,6 +219,9 @@
   .station.connected::before { background: #5fd38d; box-shadow: 0 0 8px rgb(95 211 141 / 60%); }
   .station.problem { color: #ffcf8a; }
   .station.problem::before { background: #ffb347; }
+  /* Still settling (just plugged in, or installing): a small spinner instead of the dot. */
+  .station.waiting::before { width: 8px; height: 8px; background: none; border: 2px solid rgb(255 255 255 / 22%);
+                             border-top-color: #bfccd7; align-self: center; animation: spin 0.8s linear infinite; }
   .send-result { width: min(480px, calc(100vw - 48px)); padding: 20px 22px 18px; border-radius: 12px;
                  border: 1px solid #495462; background: #141a21; color: #eef3f8; font-size: 14px;
                  box-shadow: 0 18px 50px rgb(0 0 0 / 55%); }
@@ -1093,6 +1096,10 @@
   // After a successful send the station installs, then reboots: it drops off USB or reports
   // a drive that isn't ready. That's expected, so for a few minutes it reads as progress, not a warning.
   let installingUntil = 0, installLeft = false;
+  // A station that was just plugged in reports problems for a few seconds (macOS hasn't
+  // mounted it yet, say). A problem only shows as a warning once it has lasted this long.
+  const PROBLEM_GRACE = 15000;
+  let problemSince = 0;
 
   function syncSend() {
     sendButton.disabled = download.disabled || !stationConnected || sending;
@@ -1133,12 +1140,17 @@
         const installing = !reply.connected && !reply.unsupported && Date.now() < installingUntil;
         if (installing) installLeft = true;
         if (reply.connected && installLeft) installingUntil = 0;  // back after installing
-        line.className = "station" + (reply.connected ? " connected" : reply.problem && !reply.unsupported && !installing ? " problem" : "");
-        line.textContent = reply.connected
-          ? "Station connected and ready."
-          : installing
-          ? "Installing on the station. It disconnects while it does; watch its screen."
-          : reply.problem || "To send, plug the station's front USB-C port into this computer and wait for USB ON on its screen.";
+        const problem = reply.problem && !reply.unsupported;
+        problemSince = problem ? problemSince || Date.now() : 0;
+        const settling = problem && !installing && Date.now() - problemSince < PROBLEM_GRACE;
+        const [kind, text] = reply.connected ? ["connected", "Station connected and ready."]
+          : installing ? ["waiting", "Installing on the station. It disconnects while it does; watch its screen."]
+          : settling ? ["waiting", "Checking the station…"]
+          : problem ? ["problem", reply.problem]
+          : ["", reply.problem || "To send, plug the station's front USB-C port into this computer and wait for USB ON on its screen."];
+        const className = "station" + (kind ? ` ${kind}` : "");
+        if (line.className !== className) line.className = className;  // keeps the spinner turning
+        if (line.textContent !== text) line.textContent = text;
       } catch {
         stationConnected = false;
       }
