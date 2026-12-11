@@ -17,6 +17,8 @@
   [hidden] { display: none !important; }
   .image-name { display: block; margin: -2px 0 6px; overflow-wrap: anywhere; }
   .actions { display: flex; align-items: center; gap: 14px; margin-top: 4px; }
+  .actions .quiet { white-space: nowrap; }
+  .actions.sending .quiet { display: none; }  /* nothing else to do mid-send */
   /* Buttons: one filled primary action, quiet secondary ones. */
   .primary { margin: 0; padding: 10px 18px; border: 0; border-radius: 8px; font-weight: 600; letter-spacing: 0.01em;
              color: #06202a; background: linear-gradient(#b4effc, #8fdff3);
@@ -178,6 +180,18 @@
              border-top-color: #fff; border-radius: 50%; animation: spin 0.8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   #message { margin: 8px 0; }
+  /* One loading view from launch to editor; the app's own placeholder (macos/loading.html)
+     draws the same spinner in the same place, so the handoff doesn't flicker. */
+  .loading { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
+             justify-content: center; gap: 18px; background: #11151a; color: #bfccd7; font-size: 15px; }
+  .loading[hidden] { display: none; }
+  /* Send keeps its color while busy and says what it is doing. */
+  .primary.working, .primary.working:disabled { position: relative; overflow: hidden; display: inline-flex; align-items: center;
+             gap: 9px; flex: none; min-width: 215px; white-space: nowrap; color: #06202a; background: linear-gradient(#b4effc, #8fdff3); cursor: progress; }
+  .button-spinner { width: 14px; height: 14px; border: 2px solid rgb(6 32 42 / 25%); border-top-color: #06202a;
+             border-radius: 50%; animation: spin 0.8s linear infinite; flex: none; }
+  .button-progress { position: absolute; left: 0; bottom: 0; height: 3px; background: rgb(6 32 42 / 45%);
+             transition: width 200ms; }
   #message:empty { display: none; }
   #message.error { color: #ffadad; }
   @media (max-width: 710px) { main { grid-template-columns: 1fr; } }
@@ -216,6 +230,7 @@
   .send-result dt:first-child { margin-top: 0; }
   .send-result dd { margin: 2px 0 0; color: #bfccd7; }
 </style>
+<div class="loading" id="loading" role="status"><div class="spinner"></div><span id="loading-text">Starting…</span></div>
 <h1>TC22 Firmware Tool</h1>
 <p id="subtitle" hidden><strong id="firmware-name"></strong> (firmware <span id="firmware-version"></span>)
   <button id="change-firmware" type="button" class="quiet inline">Change firmware</button></p>
@@ -1017,6 +1032,7 @@
   }
 
   function showDrop(canCancel) {
+    byId("loading").hidden = true;
     byId("drop-view").hidden = false;
     byId("editor-view").hidden = true;
     byId("subtitle").hidden = true;
@@ -1079,9 +1095,19 @@
   // The preview code enables Save when a valid package can be built; Send follows it.
   new MutationObserver(syncSend).observe(download, {attributes: true, attributeFilter: ["disabled"]});
 
-  const sendingNote = /Win/i.test(navigator.platform)
-    ? "Copying the firmware onto the station's drive…"
-    : `Enter your ${/Mac/i.test(navigator.platform) ? "Mac " : ""}password in the dialog that appears. The editor then writes the firmware to the station.`;
+  const sendLabels = {
+    checking: "Checking firmware…",
+    station: "Preparing station…",
+    password: "Waiting for password…",
+    writing: "Sending…",
+  };
+
+  function showSendStage(state) {
+    const writing = state.stage === "writing" && state.total;
+    const label = writing ? `Sending ${state.done} of ${state.total}…` : sendLabels[state.stage] || "Sending…";
+    const progress = writing ? `<span class="button-progress" style="width:${100 * state.done / state.total}%"></span>` : "";
+    sendButton.innerHTML = `<span class="button-spinner" aria-hidden="true"></span><span>${label}</span>${progress}`;
+  }
 
   async function checkStation() {
     clearTimeout(stationTimer);
@@ -1107,11 +1133,10 @@
     const panel = byId("send-result");
     sending = true;
     syncSend();
-    sendButton.textContent = "Sending…";
-    panel.hidden = false;
-    panel.className = "send-result";
-    byId("send-guide").hidden = true;
-    byId("send-summary").textContent = sendingNote;
+    sendButton.classList.add("working");
+    sendButton.parentElement.classList.add("sending");
+    showSendStage({stage: "checking"});
+    panel.hidden = true;
     try {
       const reply = await fetch("/send", {
         method: "POST",
@@ -1119,7 +1144,17 @@
         body: JSON.stringify(settings()),
       });
       if (!reply.ok) throw new Error(await reply.text());
-      const result = await reply.json();
+      // The send runs in the background (it can wait on the password dialog); follow its stage.
+      let state;
+      do {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        state = await (await fetch("/send")).json();
+        showSendStage(state);
+      } while (state.running || !state.result);
+      const result = state.result;
+      panel.hidden = false;
+      panel.className = "send-result";
+      byId("send-guide").hidden = true;
       if (result.ok) {
         panel.className = "send-result ok";
         byId("send-summary").innerHTML = "<strong>Sent.</strong> Now watch the station's screen.";
@@ -1132,14 +1167,29 @@
         byId("send-guide").hidden = !/write|station display/i.test(result.error);
       }
     } catch (error) {
+      panel.hidden = false;
       panel.className = "send-result failed";
       byId("send-summary").textContent = `Not sent: ${error.message}`;
     } finally {
       sending = false;
+      sendButton.classList.remove("working");
+      sendButton.parentElement.classList.remove("sending");
       sendButton.textContent = "Send to station";
       checkStation();
     }
   });
+
+  // Resolves once the preview has drawn (its frame drops the loading class), or after 15 s.
+  function firstPreview() {
+    return new Promise(resolve => {
+      const screen = byId("screen");
+      const finish = () => { observer.disconnect(); clearTimeout(timer); resolve(); };
+      const observer = new MutationObserver(() => { if (!screen.classList.contains("loading")) finish(); });
+      const timer = setTimeout(finish, 15000);
+      observer.observe(screen, {attributes: true, attributeFilter: ["class"]});
+      if (!screen.classList.contains("loading")) finish();
+    });
+  }
 
   async function startEditor(initial) {
       byId("drop-view").hidden = true;
@@ -1190,11 +1240,15 @@
         const saved = await imageStore("readonly", store => store.get("firmware")).catch(() => null);
         initial = null;
         if (saved?.data && saved.name) {
+          byId("loading-text").textContent = `Opening ${saved.name}…`;
           try { initial = await loadFirmware(saved.data, saved.name); } catch {}
         }
       }
-      if (initial?.loaded) await startEditor(initial);
-      else showDrop(false);
+      if (initial?.loaded) {
+        await startEditor(initial);
+        await firstPreview();  // otherwise the empty preview frame flashes its own spinner
+        byId("loading").hidden = true;
+      } else showDrop(false);
     } catch (error) {
       showDrop(false);
       byId("drop-error").textContent = error.message;

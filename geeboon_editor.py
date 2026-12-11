@@ -13,10 +13,11 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import webbrowser
 import zipfile
 from urllib.parse import unquote
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from geeboon_preview import (
@@ -244,14 +245,48 @@ def unpack_firmware(data, name):
     raise ValueError(f"{name} has no TC22/HC24 firmware inside.")
 
 
+def cache_dir():
+    if sys.platform == "darwin":
+        root = Path.home() / "Library/Caches"
+    elif sys.platform == "win32":
+        root = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
+    else:
+        root = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    return root / "tc22-firmware-tool"
+
+
+def cached_states(base, layout):
+    """Which screens a build draws. Emulating every screen takes seconds and the
+    answer never changes for a given file, so it is remembered by SHA-256."""
+    import hashlib
+
+    path = cache_dir() / "screens.json"
+    key = hashlib.sha256(base).hexdigest()
+    try:
+        known = json.loads(path.read_text())
+    except (OSError, ValueError):
+        known = {}
+    states = known.get(key)
+    if isinstance(states, list) and states and all(type(s) is int and 0 <= s < len(STATES) for s in states):
+        return states
+    print("Checking which screens this firmware draws…", flush=True)
+    states = available_states(base, layout)
+    known[key] = states
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(known))
+    except OSError:
+        pass  # only a speed-up
+    return states
+
+
 class Firmware:
     """The firmware being customized, and what the preview needs to know about it."""
 
     def __init__(self, base, version, name):
-        print(f"Checking which screens firmware {version} draws…", flush=True)
         self.base, self.version, self.name = base, version, name
         self.layout = locate(base)  # theme edits never move code, so one layout serves every preview
-        self.states = available_states(base, self.layout)
+        self.states = cached_states(base, self.layout)
 
     def settings(self):
         return {
@@ -300,18 +335,9 @@ def station_status():
 def flasher_command(flasher, path):
     """The command that runs the flasher with the rights it needs on this system."""
     if sys.platform == "darwin":
-        # macOS shows its own administrator dialog.
-        script = [
-            "on run argv",
-            'do shell script (quoted form of item 1 of argv) & " -B " & (quoted form of item 2 of argv)'
-            ' & " --write " & (quoted form of item 3 of argv) & " 2>&1"'
-            ' with prompt "Send the customized firmware to the Geeboon station." with administrator privileges',
-            "end run",
-        ]
-        args = ["/usr/bin/osascript"]
-        for line in script:
-            args += ["-e", line]
-        return args + [sys.executable, str(flasher), str(path)]
+        # The flasher stays unprivileged and asks Apple's authopen for the disk, which
+        # shows the password dialog; see geeboon_flash.authopen for why not sudo.
+        return [sys.executable, "-B", str(flasher), "--write", str(path)]
     if sys.platform == "win32":
         # A plain file copy onto the drive, as File Explorer does; no elevation needed.
         return [sys.executable, "-B", str(flasher), "--write", str(path)]
@@ -323,8 +349,27 @@ def flasher_command(flasher, path):
     return [pkexec, sys.executable, "-B", str(flasher), "--write", str(path)]
 
 
-def send_to_station(package):
-    """Write a theme package to the station via geeboon_flash.py. Returns a dict describing the outcome."""
+def send_stage(line):
+    """Map a line of flasher output to (stage, done, total) for the page, or None."""
+    if line.startswith(("Theme package embeds", "Verified GEEBOON-MSD", "Unmounting")):
+        return ("station", 0, 0)
+    if line.startswith("Waiting for authorization"):
+        return ("password", 0, 0)
+    match = re.match(r"Validated (\d+) ordered writes", line)
+    if match:
+        return ("writing", 0, int(match.group(1)))
+    match = re.match(r"Write (\d+)/(\d+):", line)
+    if match:
+        return ("writing", int(match.group(1)), int(match.group(2)))
+    if line.startswith("Copying"):
+        return ("writing", 0, 0)
+    return None
+
+
+def send_to_station(package, progress=lambda stage, done, total: None):
+    """Write a theme package to the station via geeboon_flash.py. Returns a dict describing the outcome.
+
+    progress(stage, done, total) is called as the flasher reports each step."""
     if not send_supported():
         return {"ok": False, "error": SEND_UNSUPPORTED}
     flasher = Path(__file__).with_name("geeboon_flash.py")
@@ -336,27 +381,46 @@ def send_to_station(package):
             args = flasher_command(flasher, path)
         except ValueError as error:
             return {"ok": False, "error": str(error)}
+        # On Linux polkit asks for the password before the flasher prints anything.
+        progress("password" if sys.platform.startswith("linux") else "checking", 0, 0)
+        process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        timer = threading.Timer(600, process.kill)
+        timer.start()
+        lines = []
         try:
-            result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    text=True, timeout=600)
-        except subprocess.TimeoutExpired:
+            for line in process.stdout:
+                lines.append(line.rstrip())
+                stage = send_stage(line)
+                if stage:
+                    progress(*stage)
+            stderr = process.stderr.read()
+            process.wait()
+        finally:
+            timed_out = not timer.is_alive()
+            timer.cancel()
+        if timed_out:
             return {"ok": False, "error": "Timed out waiting for the password dialog or the station."}
-    output = result.stdout.strip()
+    output = "\n".join(lines).strip()
+    result = subprocess.CompletedProcess(args, process.returncode, output, stderr)
     if result.returncode == 0:
         return {"ok": True, "output": output}
     error = result.stderr.strip() or output
-    if "(-128)" in error or (sys.platform.startswith("linux") and result.returncode == 126):
+    if "authorization was cancelled" in error or (sys.platform.startswith("linux") and result.returncode == 126):
         return {"ok": False, "cancelled": True, "error": "Cancelled. Nothing was sent."}
     if sys.platform.startswith("linux") and result.returncode == 127 and "geeboon_flash" not in error:
         return {"ok": False, "error": "Couldn't get administrator rights (no polkit password prompt was available)."}
-    # osascript wraps the script's output as "execution error: <output> (<code>)";
-    # the flasher's reason is its last line, after its own name.
-    error = re.sub(r"^\d+:\d+: execution error: ", "", error)
-    error = re.sub(r" \(-?\d+\)$", "", error)
     error = (error.splitlines() or ["unknown error"])[-1]
     error = re.sub(r"^geeboon_flash\.py: ", "", error)
     if "found 0" in error:
         error = "the station isn't connected. Plug it in and wait for USB ON, then send again."
+    elif sys.platform == "darwin" and "Operation not permitted" in error and "/dev/rdisk" in error:
+        # Privacy protection refuses the removable disk unless the app the editor runs
+        # in has Full Disk Access: the TC22 Firmware Tool app, or Terminal for the launcher.
+        app = "TC22 Firmware Tool" if os.environ.get("__CFBundleIdentifier") == "io.github.dfrysinger.tc22-firmware-tool" else "Terminal"
+        return {"ok": False, "permission": True, "error": (
+            f"macOS blocked access to the station. Nothing was sent. In System Settings → "
+            f"Privacy & Security → Full Disk Access, turn on {app}, then quit and reopen {app} "
+            f"and send again.")}
     return {"ok": False, "error": error}
 
 
@@ -366,6 +430,23 @@ def serve(firmware, port, open_browser=True):
 
     template = Path(__file__).with_suffix(".html").read_bytes()
     current = {"firmware": firmware}
+    # The send in progress, if any. A send can wait minutes on the password dialog,
+    # so it runs in the background and the page polls GET /send for its stage.
+    sending = {"running": False, "stage": None, "done": 0, "total": 0, "result": None}
+    send_lock = threading.Lock()
+
+    def run_send(package):
+        def progress(stage, done, total):
+            sending.update(stage=stage, done=done, total=total)
+
+        try:
+            result = send_to_station(package, progress)
+        except Exception as error:  # report, never leave the page waiting
+            result = {"ok": False, "error": f"unexpected error: {error}"}
+        print("Send:", "ok" if result["ok"] else result["error"], flush=True)
+        for line in (result.get("output") or "").splitlines():
+            print("  " + line, flush=True)
+        sending.update(result=result, running=False)
 
     class Editor(BaseHTTPRequestHandler):
         def reply(self, status, content_type, data):
@@ -391,6 +472,8 @@ def serve(firmware, port, open_browser=True):
                 self.reply(200, "application/json", json.dumps(settings).encode())
             elif self.path == "/station":
                 self.reply(200, "application/json", json.dumps(station_status()).encode())
+            elif self.path == "/send":
+                self.reply(200, "application/json", json.dumps(sending).encode())
             else:
                 self.send_error(404)
 
@@ -429,8 +512,13 @@ def serve(firmware, port, open_browser=True):
                 if self.path == "/export":
                     self.reply(200, "application/octet-stream", make_gbn(payload))
                 elif self.path == "/send":
-                    result = send_to_station(make_gbn(payload))
-                    self.reply(200, "application/json", json.dumps(result).encode())
+                    package = make_gbn(payload)
+                    with send_lock:
+                        if sending["running"]:
+                            raise ValueError("a send is already in progress")
+                        sending.update(running=True, stage="checking", done=0, total=0, result=None)
+                    threading.Thread(target=run_send, args=(package,), daemon=True).start()
+                    self.reply(200, "application/json", json.dumps({"started": True}).encode())
                 else:
                     png = base64.b64decode(png_data(render(payload, state, 300, 320, loaded.layout)))
                     self.reply(200, "image/png", png)
@@ -439,7 +527,9 @@ def serve(firmware, port, open_browser=True):
             except (ValueError, OSError, argparse.ArgumentTypeError, Image.DecompressionBombError, UcError) as error:
                 self.reply(400, "text/plain; charset=utf-8", str(error).encode())
 
-    with HTTPServer(("127.0.0.1", port), Editor) as server:
+    # Threaded: a browser or web view may hold an idle connection open, which would
+    # otherwise stall every other request until it times out.
+    with ThreadingHTTPServer(("127.0.0.1", port), Editor) as server:
         url = f"http://127.0.0.1:{server.server_port}/"
         print(f"Open {url} — Ctrl+C to stop", flush=True)
         if open_browser:

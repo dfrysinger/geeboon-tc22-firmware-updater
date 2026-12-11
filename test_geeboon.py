@@ -9,6 +9,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 import geeboon_flash as flash
+
+
+def _no_real_authopen(*args, **kwargs):
+    raise AssertionError("tests must never open a real disk through authopen")
+
+
+flash.authopen = _no_real_authopen
 import geeboon_layout as layout
 import geeboon_replay_image as replay
 from geeboon_layout import clean_image
@@ -90,7 +97,7 @@ class DeviceTests(unittest.TestCase):
                 patch.object(sys, "argv", argv),
                 patch.object(flash, "read_regular", return_value=package),
                 patch.object(flash, "digest", return_value=replay.REFERENCE_SHA256),
-                patch.object(flash, "identify", return_value=(("disk9", 1), {})), patch.object(flash.sys, "platform", "darwin"),
+                patch.object(flash, "identify", return_value=(("disk9", 1), {})), patch.object(flash.sys, "platform", "darwin"), patch.object(flash.os, "geteuid", return_value=0),
                 patch.object(flash, "check_mounted"),
                 patch.object(flash, "open_media", return_value=123),
                 patch.object(flash, "snapshot", return_value=image),
@@ -136,7 +143,7 @@ class DeviceTests(unittest.TestCase):
                 patch.object(flash, "read_regular", return_value=bytes(371200)),
                 patch.object(flash, "parse_base", return_value=(bytes(369152), version)),
                 patch("geeboon_preview.verify_layout", side_effect=ValueError("found 0 candidates")),
-                patch.object(flash, "identify", return_value=(("disk9", 1), {})), patch.object(flash.sys, "platform", "darwin"),
+                patch.object(flash, "identify", return_value=(("disk9", 1), {})), patch.object(flash.sys, "platform", "darwin"), patch.object(flash.os, "geteuid", return_value=0),
                 patch.object(flash, "check_mounted"),
                 patch.object(flash, "open_media", return_value=123),
                 patch.object(flash, "snapshot", return_value=image),
@@ -204,6 +211,58 @@ def block_device(path):
     from types import SimpleNamespace
 
     return SimpleNamespace(st_mode=stat.S_IFBLK | 0o660, st_rdev=os.makedev(8, 16))
+
+
+class AuthopenTests(unittest.TestCase):
+    """macOS without root: unmount, open via authopen, then write. All faked here."""
+
+    def run_flash(self, build_plan):
+        import os
+
+        calls = []
+        with tempfile.TemporaryDirectory() as directory:
+            disk = Path(directory) / "disk"
+            disk.write_bytes(clean_image())
+
+            def fake_authopen(path, flags):
+                calls.append(("authopen", path, flags))
+                return os.open(disk, os.O_RDWR)
+
+            def fake_command(*args):
+                calls.append(args[1:])
+                return b""
+
+            with patch.object(flash, "authopen", fake_authopen), \
+                    patch.object(flash, "command", fake_command), \
+                    patch.object(flash, "identify", return_value=(("disk6", 1), {})), \
+                    patch.object(flash.subprocess, "run") as run:
+                flash.authopen_flash(("disk6", 1), build_plan, True)
+            return calls, disk.read_bytes(), [c.args[0] for c in run.call_args_list]
+
+    def test_unmounts_then_opens_once_and_writes_the_plan(self):
+        import os
+
+        image = clean_image()
+        plan = flash.prepare(image, bytes(replay.FIRMWARE_SIZE))
+        seen = []
+        calls, written, remounted = self.run_flash(lambda baseline: seen.append(baseline) or plan)
+        expected = bytearray(image)
+        for lba, data in plan:
+            expected[lba * replay.SECTOR:lba * replay.SECTOR + len(data)] = data
+        self.assertEqual(written, bytes(expected))
+        self.assertEqual(calls[0], ("unmount", "disk6"))
+        self.assertEqual(calls[1], ("authopen", "/dev/rdisk6", os.O_RDWR | os.O_EXCL))
+        self.assertEqual(seen, [image])  # the baseline is read through the authopen descriptor
+        self.assertEqual(remounted, [])
+
+    def test_remounts_when_nothing_was_written(self):
+        with patch.object(flash, "authopen", side_effect=ValueError("authorization was cancelled")), \
+                patch.object(flash, "command", return_value=b""), \
+                patch.object(flash, "identify", return_value=(("disk6", 1), {})), \
+                patch.object(flash.subprocess, "run") as run:
+            with self.assertRaises(ValueError):
+                flash.authopen_flash(("disk6", 1), lambda baseline: [], True)
+        self.assertEqual(run.call_args_list[0].args[0], [flash.DISKUTIL, "mount", "disk6"])
 
 
 @unittest.skipIf(sys.platform == "win32", "uses symlinks and Unix device numbers")
@@ -330,7 +389,7 @@ class DropTests(unittest.TestCase):
     def test_each_system_runs_the_flasher_with_the_rights_it_needs(self):
         flasher, path = Path("/x/geeboon_flash.py"), Path("/t/theme.gbn")
         with patch.object(editor.sys, "platform", "darwin"):
-            self.assertEqual(editor.flasher_command(flasher, path)[0], "/usr/bin/osascript")
+            self.assertEqual(editor.flasher_command(flasher, path)[1:], ["-B", str(flasher), "--write", str(path)])
         with patch.object(editor.sys, "platform", "win32"):
             self.assertEqual(editor.flasher_command(flasher, path)[1:],
                              ["-B", str(flasher), "--write", str(path)])
@@ -341,6 +400,19 @@ class DropTests(unittest.TestCase):
                 patch.object(editor.shutil, "which", return_value=None):
             with self.assertRaisesRegex(ValueError, "pkexec"):
                 editor.flasher_command(flasher, path)
+
+    def test_flasher_output_maps_to_send_stages(self):
+        lines = {
+            "Theme package embeds TC22/HC24 firmware 1.31": ("station", 0, 0),
+            "Verified GEEBOON-MSD on /dev/disk6 (USB 0484:5722, 512 KiB)": ("station", 0, 0),
+            "Waiting for authorization (password dialog)": ("password", 0, 0),
+            "Validated 13 ordered writes against the live media snapshot": ("writing", 0, 13),
+            "Write 6/13: sector 84, 65536 bytes": ("writing", 6, 13),
+            "Copying theme.gbn to E:\\": ("writing", 0, 0),
+            "Package SHA-256: abc": None,
+        }
+        for line, stage in lines.items():
+            self.assertEqual(editor.send_stage(line), stage, line)
 
     def test_a_broken_zip_is_refused(self):
         with self.assertRaisesRegex(ValueError, "not a readable zip"):

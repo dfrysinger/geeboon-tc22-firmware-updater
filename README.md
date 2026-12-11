@@ -13,10 +13,12 @@ The Windows File Explorer transfer was also verified on the same station, using 
 ## Quick start (macOS)
 
 1. Download stock firmware (see [Requirements](#requirements)). There is no need to unzip it.
-2. Double-click **`Geeboon Theme Editor.command`**. The first run installs its Python packages into `.venv`, then your browser opens to **Drop the firmware here**. If macOS blocks the file, Control-click it and choose **Open**.
-3. Drop the firmware zip as you downloaded it, the `.bin` inside it, or a `.gbn` theme. The editor checks it and opens the customizer, with a live preview drawn by that firmware's own renderer. Customizing is optional.
-4. Plug the station's front USB-C port into the Mac and wait for `USB ON`. **Send to station** lights up once exactly one station is ready. Click it and enter your Mac password in the macOS dialog. **Save file** writes the `.gbn` instead, for Windows or later.
-5. Watch the station's screen; the Mac only delivers the file:
+2. Double-click **`Make Mac App.command`** once. It builds **TC22 Firmware Tool.app** in this folder on your own Mac, so there is nothing to download or trust. It needs Apple's Command Line Tools (`xcode-select --install`). If macOS blocks the script, Control-click it and choose **Open**.
+3. In System Settings → Privacy & Security → **Full Disk Access**, click **+**, choose **TC22 Firmware Tool**, and turn it on. macOS only lets an app write straight to a USB disk with this permission, even after you enter your password. Updating the project with `git pull` keeps the permission; rebuilding the app or moving the folder needs it granted again.
+4. Open **TC22 Firmware Tool**. The first launch sets up Python (a minute or two, with a progress bar), then shows **Drop the firmware here**.
+5. Drop the firmware zip as you downloaded it, the `.bin` inside it, or a `.gbn` theme. The editor checks it and opens the customizer, with a live preview drawn by that firmware's own renderer. Customizing is optional.
+6. Plug the station's front USB-C port into the Mac and wait for `USB ON`. **Send to station** lights up once exactly one station is ready. Click it; the button shows each step, and macOS asks for your password before writing. **Save file** writes the `.gbn` instead, for Windows or later.
+7. Watch the station's screen; the Mac only delivers the file:
 
 | On the station | Meaning |
 | --- | --- |
@@ -25,7 +27,7 @@ The Windows File Explorer transfer was also verified on the same station, using 
 | Still `USB ON` after a minute, with no counter | It didn't take the file. Unplug, reconnect, and send again. |
 | Any error message | The install failed. Reconnect and send stock firmware to recover. |
 
-Close the Terminal window to quit the editor. It reopens the last firmware you chose.
+Quit the app to stop the editor. It reopens the last firmware you chose. Without the app, `Geeboon Theme Editor.command` runs the same editor in your browser from Terminal (then Terminal needs Full Disk Access to send).
 
 **Linux and Windows:** run `python3 geeboon_editor.py` (after `pip install unicorn Pillow`). Everything above works, including **Send to station**:
 
@@ -150,6 +152,7 @@ The editor's **Send to station** does this for you. To do it by hand: connect th
 ## Troubleshooting and limits
 
 - **No `USB ON` or disk:** Try the station's front port and a known data-capable USB-A–to–USB-C cable. If update mode doesn't start, try with the station's mains switch off.
+- **`Operation not permitted` on `/dev/rdisk…`, even after entering your password:** macOS privacy protection. A program may open a removable disk directly only if the app it runs in has Full Disk Access: **TC22 Firmware Tool**, or Terminal (or your terminal app) when you use the `.command` launcher or `geeboon_flash.py`. Turn it on in System Settings → Privacy & Security → Full Disk Access, quit and reopen that app, and try again.
 - **The Mac identifies the disk but refuses to write:** Read the error. The tool rejects unexpected devices, media geometry, dirty filesystem metadata, and unknown firmware hashes. Reconnect into a clean update session before a new attempt. Don't format the drive.
 - **A write fails or stops partway:** Check the station display. Leave it connected if it is showing progress. There is no automatic retry. If normal boot and USB update mode are available, the known Windows stock transfer is an alternative. There is no tested recovery procedure here for a damaged bootloader.
 - **An ordinary Mac copy finishes but nothing happens:** This occurred in testing. The raw updater sends metadata and data in the order observed in successful Windows transfers. Do not copy or raw-write an `.img` to the station.

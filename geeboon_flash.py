@@ -353,6 +353,17 @@ def prepare(image, package=None, theme=False, *, alternate_layout=False):
     return plan
 
 
+def write_plan(fd, plan):
+    for index, (lba, data) in enumerate(plan, 1):
+        print(f"Write {index}/{len(plan)}: sector {lba}, {len(data)} bytes", flush=True)
+        try:
+            written = os.pwrite(fd, data, lba * SECTOR)
+        except OSError as error:
+            raise ValueError(f"write {index} failed: {error}; check the station display") from error
+        if written != len(data):
+            raise ValueError(f"short write {index}; check the station display")
+
+
 def flash(identity, baseline, plan):
     disk, _ = identity
     command(DISKUTIL, "unmount", disk)
@@ -366,17 +377,81 @@ def flash(identity, baseline, plan):
         current, info = identify()
         if current != identity or info.get("MountPoint"):
             raise ValueError("Geeboon identity or mount state changed before writing")
-        for index, (lba, data) in enumerate(plan, 1):
-            print(f"Write {index}/{len(plan)}: sector {lba}, {len(data)} bytes", flush=True)
-            try:
-                written = os.pwrite(fd, data, lba * SECTOR)
-            except OSError as error:
-                raise ValueError(f"write {index} failed: {error}; check the station display") from error
-            if written != len(data):
-                raise ValueError(f"short write {index}; check the station display")
+        write_plan(fd, plan)
     finally:
         os.close(fd)
     print("All writes returned successfully. Check the station for UPDATA SUCCESS!")
+
+
+# ---- macOS without root: authopen ----
+# A process started as root through the password dialog is launched afresh, so
+# macOS privacy protection judges it on its own (a bare Python binary) and refuses
+# the removable disk even though the app that started it has Full Disk Access.
+# authopen, Apple's setuid helper, instead opens the disk after its own password
+# dialog and hands the descriptor back. This process stays unprivileged and stays
+# attributed to the app it runs in, so that app's Full Disk Access applies.
+
+AUTHOPEN = "/usr/libexec/authopen"
+
+
+def authopen(path, flags):
+    import socket
+
+    ours, theirs = socket.socketpair()
+    try:
+        process = subprocess.Popen([AUTHOPEN, "-stdoutpipe", "-o", str(flags), path],
+                                   stdout=theirs, stderr=subprocess.PIPE)
+        theirs.close()
+        _, fds, _, _ = socket.recv_fds(ours, 64, 1)
+        _, error = process.communicate(timeout=600)
+    finally:
+        ours.close()
+    if process.returncode or not fds:
+        for fd in fds:
+            os.close(fd)
+        reason = error.decode(errors="replace").strip()
+        if not reason or "-60006" in reason or "cancel" in reason.lower():
+            raise ValueError("authorization was cancelled; nothing written")
+        raise ValueError(f"could not open {path}: {reason}")
+    fd = fds[0]
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISCHR(info.st_mode) or info.st_rdev != os.stat(path).st_rdev:
+            raise ValueError("raw device identity changed")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def authopen_flash(identity, build_plan, write):
+    """Unmount, open through authopen, take the baseline, plan, and (if write) send."""
+    disk, _ = identity
+    if write:
+        command(DISKUTIL, "unmount", disk)
+        current, info = identify()
+        if current != identity or info.get("MountPoint"):
+            raise ValueError("Geeboon identity or mount state changed before opening")
+    started = False
+    try:
+        print("Waiting for authorization (password dialog)", flush=True)
+        fd = authopen(f"/dev/r{disk}", (os.O_RDWR | os.O_EXCL) if write else os.O_RDONLY)
+        try:
+            plan = build_plan(snapshot(fd))
+            if write:
+                current, info = identify()
+                if current != identity or info.get("MountPoint"):
+                    raise ValueError("Geeboon identity or mount state changed before writing")
+                started = True
+                write_plan(fd, plan)
+        finally:
+            os.close(fd)
+    except BaseException:
+        if write and not started:
+            subprocess.run([DISKUTIL, "mount", disk], capture_output=True, timeout=20)  # leave it as found
+        raise
+    if write:
+        print("All writes returned successfully. Check the station for UPDATA SUCCESS!")
 
 
 def main():
@@ -447,6 +522,16 @@ def main():
         check_mounted(info)
         print(f"Verified GEEBOON-MSD on /dev/{identity[0]} (USB 0484:5722, 512 KiB)", flush=True)
         if not (args.read_media or args.write):
+            return
+        if os.geteuid() != 0:
+            def build_plan(baseline):
+                plan = prepare(baseline, package, theme, alternate_layout=alternate_layout)
+                print(f"Validated {len(plan)} ordered writes against the live media snapshot", flush=True)
+                if args.write:
+                    print(f"Package SHA-256: {digest(package)}", flush=True)
+                return plan
+
+            authopen_flash(identity, build_plan, args.write)
             return
         fd = open_media(identity[0], os.O_RDONLY)
         try:
