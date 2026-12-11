@@ -5,6 +5,9 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import re
+import secrets
+import shutil
 import subprocess
 import sys
 
@@ -13,6 +16,8 @@ from geeboon_replay_image import IMAGE_SIZE, SECTOR
 USB_INSTANCE = r"USB\VID_0484&PID_5722\GEEBOON"
 TIMEOUT = 20
 STAGED_NAME = "GEEBOON.GBN"
+PARTIAL_NAME = ".GEEBOON.GBN.partial"
+STAGING_PREFIX = "geeboon-transfer-"
 UPDATE_SUFFIXES = {".bin", ".gbn"}
 
 
@@ -332,6 +337,40 @@ def _system_explorer():
     return Path(buffer.value) / "explorer.exe"
 
 
+def _system_temp_directory():
+    if sys.platform != "win32":
+        return Path.cwd()
+
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    get_temp_path = getattr(kernel32, "GetTempPath2W", kernel32.GetTempPathW)
+    get_temp_path.argtypes = (wintypes.DWORD, wintypes.LPWSTR)
+    get_temp_path.restype = wintypes.DWORD
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = get_temp_path(len(buffer), buffer)
+    if not length or length >= len(buffer):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return Path(buffer.value)
+
+
+def new_staging_path():
+    """Reserve a unique local staging pathname without creating anything."""
+    return _system_temp_directory() / (
+        f"{STAGING_PREFIX}{os.getpid()}-{secrets.token_hex(8)}"
+    )
+
+
+def cleanup_staging_directory(directory):
+    """Remove only the uniquely named staging directory owned by this server."""
+    path = Path(directory)
+    if not path.name.startswith(STAGING_PREFIX):
+        raise ValueError(f"refusing to remove unexpected staging directory {path}")
+    if path.exists():
+        shutil.rmtree(path)
+
+
 def _run(script, *, timeout):
     return subprocess.run(
         [
@@ -365,20 +404,21 @@ def staged_path(directory):
 
 
 def clear_staged_package(directory):
-    """Remove only this server's earlier local package before a new attempt."""
-    path = staged_path(directory)
-    try:
-        path.unlink(missing_ok=True)
-    except OSError as error:
-        raise ValueError(
-            f"The old staged package {path} is still in use and is stale. "
-            "Do not drag it. Close any application using it, then try again."
-        ) from error
-    return path
+    """Remove only this server's earlier final or partial package."""
+    final = staged_path(directory)
+    for path in (final, Path(directory) / PARTIAL_NAME):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as error:
+            raise ValueError(
+                f"The old staged package {path} is still in use and is stale. "
+                "Do not drag it. Close any application using it, then try again."
+            ) from error
+    return final
 
 
 def _station_root(station):
-    return Path(f"{station.drive_letter}:\\")
+    return Path(station.volume_path)
 
 
 def _station_update_files(root):
@@ -390,9 +430,23 @@ def _station_update_files(root):
         ]
 
 
-def _write_staged_package(path, package):
+def _ensure_staging_directory(directory, station):
+    path = Path(directory).resolve(strict=False)
+    if not re.fullmatch(r"[A-Za-z]:", path.drive):
+        raise ValueError("The Windows staging folder is not on a local drive.")
+    if path.drive.casefold() == f"{station.drive_letter}:".casefold():
+        raise ValueError(
+            "The Windows temporary folder points at the station. "
+            "Change TEMP/TMP to a local drive and restart the editor."
+        )
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _write_partial_package(path, package):
+    partial = path.with_name(PARTIAL_NAME)
     try:
-        with open(path, "xb", buffering=0) as output:
+        with open(partial, "xb", buffering=0) as output:
             written = output.write(package)
             if written != len(package):
                 raise OSError(f"short local package write {written} of {len(package)} bytes")
@@ -400,26 +454,62 @@ def _write_staged_package(path, package):
             os.fsync(output.fileno())
     except Exception as error:
         try:
+            partial.unlink(missing_ok=True)
             path.unlink(missing_ok=True)
         except OSError as cleanup_error:
             raise ValueError(
-                f"Could not stage the current package, and the partial file {path} "
+                f"Could not stage the current package, and the partial file {partial} "
                 "is stale. Do not drag it. Close any application using it, then try again."
             ) from cleanup_error
         raise ValueError(f"Could not stage the current package: {error}") from error
+    return partial
+
+
+def _publish_staged_package(partial, path):
+    try:
+        os.replace(partial, path)
+    except OSError as error:
+        try:
+            partial.unlink(missing_ok=True)
+            path.unlink(missing_ok=True)
+        except OSError as cleanup_error:
+            raise ValueError(
+                f"Could not publish the current package, and {partial} is stale. "
+                "Do not drag it. Close any application using it, then try again."
+            ) from cleanup_error
+        raise ValueError(f"Could not publish the current package: {error}") from error
+
+
+def _open_volume(root):
+    if sys.platform != "win32":
+        subprocess.Popen([str(_system_explorer()), str(root)], shell=False)
+        return
+
+    import ctypes
+    from ctypes import wintypes
+
+    shell_execute = ctypes.WinDLL("shell32", use_last_error=True).ShellExecuteW
+    shell_execute.argtypes = (
+        wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR,
+        wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_int,
+    )
+    shell_execute.restype = ctypes.c_ssize_t
+    result = shell_execute(None, "open", str(root), None, None, 1)
+    if result <= 32:
+        raise OSError(f"Windows could not open the validated volume (ShellExecute {result})")
 
 
 def _open_explorer(source, root):
     explorer = str(_system_explorer())
     try:
+        _open_volume(root)
+    except OSError as error:
+        raise ValueError(f"Could not open the station folder in File Explorer: {error}") from error
+    try:
         subprocess.Popen([explorer, f"/select,{source}"], shell=False)
     except OSError as error:
-        raise ValueError(f"Could not open the staged package in File Explorer: {error}") from error
-    try:
-        subprocess.Popen([explorer, str(root)], shell=False)
-    except OSError as error:
         raise ValueError(
-            f"The package folder opened, but the station folder could not be opened: {error}"
+            f"The station folder opened, but the staged package could not be selected: {error}"
         ) from error
 
 
@@ -435,11 +525,34 @@ def prepare_transfer(package, directory):
             "The station already contains a .bin or .gbn update. "
             "Reconnect it for a clean update session before trying again."
         )
+    directory = _ensure_staging_directory(directory, station)
     source = staged_path(directory)
     if source.exists():
         raise ValueError(
             f"The old staged package {source} is stale. Do not drag it. Try again."
         )
-    _write_staged_package(source, package)
-    _open_explorer(source, root)
+    partial = _write_partial_package(source, package)
+    try:
+        current = discover()
+        if current != station:
+            raise ValueError("The station identity changed while preparing the transfer.")
+        root = _station_root(current)
+        updates = _station_update_files(root)
+        if updates:
+            raise ValueError(
+                "The station changed while preparing the transfer and now contains "
+                "a .bin or .gbn update. Reconnect it before trying again."
+            )
+        _publish_staged_package(partial, source)
+        _open_explorer(source, root)
+    except Exception:
+        try:
+            partial.unlink(missing_ok=True)
+            source.unlink(missing_ok=True)
+        except OSError as cleanup_error:
+            raise ValueError(
+                f"The staged package {source} is stale. Do not drag it. "
+                "Close any application using it, then try again."
+            ) from cleanup_error
+        raise
     return source, root

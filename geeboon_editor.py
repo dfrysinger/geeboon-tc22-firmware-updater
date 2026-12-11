@@ -484,10 +484,14 @@ def serve(firmware, port, open_browser=True):
     from unicorn import UcError
 
     template = Path(__file__).with_suffix(".html").read_bytes()
-    transfer_directory = tempfile.TemporaryDirectory(prefix="geeboon-transfer-")
+    windows_transfer_directory = None
+    if sys.platform == "win32":
+        import geeboon_windows
+
+        windows_transfer_directory = geeboon_windows.new_staging_path()
     current = {
         "firmware": firmware,
-        "windows_transfer_directory": Path(transfer_directory.name),
+        "windows_transfer_directory": windows_transfer_directory,
     }
     # The send in progress, if any. A send can wait minutes on the password dialog,
     # so it runs in the background and the page polls GET /send for its stage.
@@ -573,7 +577,7 @@ def serve(firmware, port, open_browser=True):
                         if sending["running"]:
                             raise ValueError("a send is already in progress")
                         sending.update(
-                            running=True, stage="checking", done=0, total=0, result=None
+                            running=True, stage="checking", done=0, total=0
                         )
                     send_reserved = True
                     if sys.platform == "win32":
@@ -589,20 +593,27 @@ def serve(firmware, port, open_browser=True):
                     self.reply(200, "application/octet-stream", make_gbn(payload))
                 elif self.path == "/send":
                     package = make_gbn(payload)
-                    threading.Thread(target=run_send, args=(package,), daemon=True).start()
+                    previous_result = sending["result"]
+                    sending["result"] = None
+                    try:
+                        threading.Thread(
+                            target=run_send, args=(package,), daemon=True
+                        ).start()
+                    except RuntimeError as error:
+                        sending["result"] = previous_result
+                        raise ValueError(f"could not start the transfer: {error}") from error
                     send_reserved = False
                     self.reply(200, "application/json", json.dumps({"started": True}).encode())
                 else:
                     png = base64.b64decode(png_data(render(payload, state, 300, 320, loaded.layout)))
                     self.reply(200, "image/png", png)
             except (BrokenPipeError, ConnectionResetError):
-                if send_reserved:
-                    sending.update(running=False, stage=None)
                 return
             except (ValueError, OSError, argparse.ArgumentTypeError, Image.DecompressionBombError, UcError) as error:
+                self.reply(400, "text/plain; charset=utf-8", str(error).encode())
+            finally:
                 if send_reserved:
                     sending.update(running=False, stage=None)
-                self.reply(400, "text/plain; charset=utf-8", str(error).encode())
 
     try:
         # Threaded: a browser or web view may hold an idle connection open, which would
@@ -617,7 +628,8 @@ def serve(firmware, port, open_browser=True):
             except KeyboardInterrupt:
                 pass
     finally:
-        transfer_directory.cleanup()
+        if windows_transfer_directory is not None:
+            geeboon_windows.cleanup_staging_directory(windows_transfer_directory)
 
 
 def main():

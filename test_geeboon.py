@@ -422,6 +422,13 @@ class WindowsTransferTests(unittest.TestCase):
     def station(self):
         return windows.Station("usb", "disk", 1, "E", "volume")
 
+    def test_station_root_uses_the_validated_volume_guid(self):
+        station = windows.Station(
+            "usb", "disk", 1, "E",
+            "\\\\?\\Volume{b11a3962-df7b-11f1-a3da-f42679811671}\\",
+        )
+        self.assertEqual(str(windows._station_root(station)), station.volume_path)
+
     def test_prepare_stages_exact_package_and_opens_only_two_explorer_views(self):
         package = bytes(range(256)) * 16
         with tempfile.TemporaryDirectory() as directory, \
@@ -433,6 +440,7 @@ class WindowsTransferTests(unittest.TestCase):
                 patch.object(windows, "discover", return_value=self.station()),
                 patch.object(windows, "_station_root", return_value=root),
                 patch.object(windows, "_system_explorer", return_value=explorer),
+                patch.object(windows, "_open_volume") as open_volume,
                 patch.object(windows.subprocess, "Popen") as launch,
             ):
                 source, opened_root = windows.prepare_transfer(package, directory)
@@ -440,8 +448,8 @@ class WindowsTransferTests(unittest.TestCase):
             self.assertEqual(opened_root, root)
             self.assertEqual([call.args[0] for call in launch.call_args_list], [
                 [str(explorer), f"/select,{source}"],
-                [str(explorer), str(root)],
             ])
+            open_volume.assert_called_once_with(root)
             self.assertTrue(all(call.kwargs == {"shell": False}
                                 for call in launch.call_args_list))
             self.assertEqual([item.name for item in root.iterdir()], ["READY.TXT"])
@@ -468,6 +476,7 @@ class WindowsTransferTests(unittest.TestCase):
             with (
                 patch.object(windows, "discover", return_value=self.station()),
                 patch.object(windows, "_station_root", return_value=root),
+                patch.object(windows, "_open_volume"),
                 patch.object(windows.subprocess, "Popen"),
             ):
                 windows.prepare_transfer(b"package", directory)
@@ -485,6 +494,7 @@ class WindowsTransferTests(unittest.TestCase):
                 patch.object(windows, "_station_root", return_value=root),
                 patch.object(windows, "_system_explorer", return_value=explorer),
                 patch.object(windows.subprocess, "run", return_value=fixture) as discover,
+                patch.object(windows, "_open_volume") as open_volume,
                 patch.object(windows.subprocess, "Popen") as launch,
             ):
                 windows.prepare_transfer(b"package", directory)
@@ -493,7 +503,9 @@ class WindowsTransferTests(unittest.TestCase):
         self.assertEqual(command[-2], "-EncodedCommand")
         self.assertEqual(windows.base64.b64decode(command[-1]).decode("utf-16le"),
                          windows.POWERSHELL_SCRIPT)
-        self.assertEqual(launch.call_count, 2)
+        self.assertEqual(discover.call_count, 2)
+        open_volume.assert_called_once_with(root)
+        self.assertEqual(launch.call_count, 1)
 
     def test_existing_update_file_blocks_staging_and_explorer(self):
         for name in ("OLD.BIN", "old.gbn"):
@@ -504,11 +516,13 @@ class WindowsTransferTests(unittest.TestCase):
                 with (
                     patch.object(windows, "discover", return_value=self.station()),
                     patch.object(windows, "_station_root", return_value=root),
+                    patch.object(windows, "_open_volume") as open_volume,
                     patch.object(windows.subprocess, "Popen") as launch,
                 ):
                     with self.assertRaisesRegex(ValueError, "already contains"):
                         windows.prepare_transfer(b"package", directory)
                 launch.assert_not_called()
+                open_volume.assert_not_called()
                 self.assertFalse(windows.staged_path(directory).exists())
 
     def test_clear_staged_package_removes_only_the_owned_file(self):
@@ -517,9 +531,12 @@ class WindowsTransferTests(unittest.TestCase):
             staged = windows.staged_path(folder)
             other = folder / "keep.txt"
             staged.write_bytes(b"old")
+            partial = folder / windows.PARTIAL_NAME
+            partial.write_bytes(b"partial")
             other.write_bytes(b"keep")
             self.assertEqual(windows.clear_staged_package(folder), staged)
             self.assertFalse(staged.exists())
+            self.assertFalse(partial.exists())
             self.assertEqual(other.read_bytes(), b"keep")
 
     def test_locked_staged_package_is_reported_as_stale(self):
@@ -538,12 +555,33 @@ class WindowsTransferTests(unittest.TestCase):
                 patch.object(windows, "discover", return_value=self.station()),
                 patch.object(windows, "_station_root", return_value=root),
                 patch.object(windows.os, "fsync", side_effect=OSError("disk full")),
+                patch.object(windows, "_open_volume") as open_volume,
                 patch.object(windows.subprocess, "Popen") as launch,
             ):
                 with self.assertRaisesRegex(ValueError, "Could not stage"):
                     windows.prepare_transfer(b"package", directory)
             self.assertFalse(windows.staged_path(directory).exists())
+            self.assertFalse((Path(directory) / windows.PARTIAL_NAME).exists())
             launch.assert_not_called()
+            open_volume.assert_not_called()
+
+    def test_stage_publishes_the_final_name_only_after_fsync(self):
+        package = b"complete package"
+        with tempfile.TemporaryDirectory() as directory:
+            staged = windows.staged_path(directory)
+            replace = windows.os.replace
+
+            def publish(partial, final):
+                self.assertEqual(Path(partial).read_bytes(), package)
+                self.assertFalse(Path(final).exists())
+                replace(partial, final)
+
+            with patch.object(windows.os, "replace", side_effect=publish):
+                partial = windows._write_partial_package(staged, package)
+                self.assertFalse(staged.exists())
+                windows._publish_staged_package(partial, staged)
+            self.assertEqual(staged.read_bytes(), package)
+            self.assertFalse((Path(directory) / windows.PARTIAL_NAME).exists())
 
     def test_failed_stage_cleanup_calls_remaining_partial_file_stale(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -553,7 +591,69 @@ class WindowsTransferTests(unittest.TestCase):
                 patch.object(Path, "unlink", side_effect=PermissionError("locked")),
             ):
                 with self.assertRaisesRegex(ValueError, "partial file.*stale.*Do not drag"):
-                    windows._write_staged_package(staged, b"package")
+                    windows._write_partial_package(staged, b"package")
+
+    def test_final_name_appears_only_after_second_station_validation(self):
+        package = b"complete package"
+        with tempfile.TemporaryDirectory() as directory, \
+                tempfile.TemporaryDirectory() as station:
+            root = Path(station)
+            calls = 0
+
+            def discover():
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    self.assertFalse(windows.staged_path(directory).exists())
+                    self.assertEqual(
+                        (Path(directory) / windows.PARTIAL_NAME).read_bytes(),
+                        package,
+                    )
+                return self.station()
+
+            with (
+                patch.object(windows, "discover", side_effect=discover),
+                patch.object(windows, "_station_root", return_value=root),
+                patch.object(windows, "_open_volume"),
+                patch.object(windows.subprocess, "Popen"),
+            ):
+                source, _ = windows.prepare_transfer(package, directory)
+            self.assertEqual(source.read_bytes(), package)
+
+    def test_station_identity_change_removes_stage_and_opens_nothing(self):
+        changed = windows.Station("usb", "other-disk", 2, "F", "other-volume")
+        with tempfile.TemporaryDirectory() as directory, \
+                tempfile.TemporaryDirectory() as station:
+            root = Path(station)
+            with (
+                patch.object(windows, "discover", side_effect=[self.station(), changed]),
+                patch.object(windows, "_station_root", return_value=root),
+                patch.object(windows, "_open_volume") as open_volume,
+                patch.object(windows.subprocess, "Popen") as launch,
+            ):
+                with self.assertRaisesRegex(ValueError, "identity changed"):
+                    windows.prepare_transfer(b"package", directory)
+            self.assertFalse(windows.staged_path(directory).exists())
+            launch.assert_not_called()
+            open_volume.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == "win32", "uses Windows drive semantics")
+    def test_staging_folder_cannot_be_on_the_station_drive(self):
+        path = Path(r"E:\geeboon-transfer-test")
+        with self.assertRaisesRegex(ValueError, "temporary folder points at the station"):
+            windows._ensure_staging_directory(path, self.station())
+        self.assertFalse(path.exists())
+
+    def test_new_staging_path_is_unique_and_not_created_until_needed(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(windows, "_system_temp_directory", return_value=Path(directory)):
+            first = windows.new_staging_path()
+            second = windows.new_staging_path()
+            self.assertNotEqual(first, second)
+            self.assertFalse(first.exists())
+            first.mkdir()
+            windows.cleanup_staging_directory(first)
+            self.assertFalse(first.exists())
 
     def test_discovery_and_transfer_source_have_no_station_writer(self):
         source = Path(windows.__file__).read_text(encoding="utf-8")
@@ -714,6 +814,13 @@ class DropTests(unittest.TestCase):
         handler = source[source.index("def do_POST(self):"):]
         self.assertLess(handler.index("clear_staged_package"),
                         handler.index("apply_edits"))
+        reservation = handler[
+            handler.index("if self.path == \"/send\":"):
+            handler.index("payload, state = apply_edits")
+        ]
+        self.assertNotIn("result=None", reservation.replace(" ", ""))
+        self.assertIn('previous_result = sending["result"]', handler)
+        self.assertIn('sending["result"] = previous_result', handler)
 
 
 if __name__ == "__main__":

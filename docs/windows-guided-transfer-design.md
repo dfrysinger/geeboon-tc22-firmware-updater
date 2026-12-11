@@ -135,19 +135,20 @@ removed rather than left dormant.
    no station create, write, delete, rename, or copy operation. Preparation
    fails unless exactly one
    measured TC22 is healthy, writable, and mounted.
-7. The server reads the current station root. It fails if any `.bin` or `.gbn`
-   entry exists. It does not create, change, or delete a station entry.
-8. The server writes the fixed name `GEEBOON.GBN` into a server-owned temporary
-   directory. No filename comes from the browser request. If the write fails,
-   it attempts to remove that staged file, opens nothing, and reports the
-   error. If cleanup is also blocked, the result explicitly says the remaining
-   partial file is stale and must not be dragged. The directory lives until
-   the server exits.
-9. After the fixed discovery child exits, the server starts exactly two more
-   processes without a shell:
-   `explorer.exe /select,<server-owned staged path>` and
-   `explorer.exe <normalized discovery-validated letter>:\`. It launches no
-   file, other command interpreter, copy tool, or request-provided path.
+7. The server reads the current station root through the discovery-returned
+   volume GUID. It fails if any `.bin` or `.gbn` entry exists. It does not
+   create, change, or delete a station entry.
+8. The server writes and flushes a non-transfer partial name in a server-owned
+   temporary directory. It repeats strict discovery, requires the complete
+   USB/disk/volume identity to match, and checks the volume-GUID root again.
+   Only then does it atomically publish the fixed name `GEEBOON.GBN`. No
+   filename comes from the browser request. If the write or cleanup fails, the
+   result explicitly says any remaining file is stale and must not be dragged.
+   The directory lives until the server exits.
+9. After final validation, the server opens exactly two Explorer views. Windows
+   ShellExecute opens the destination by validated volume GUID; direct system
+   `explorer.exe /select,<server-owned staged path>` opens the source. It
+   launches no file, command interpreter, copy tool, or request-provided path.
    Windows may present the two Explorer views as windows or tabs.
 10. The page says: “Drag the selected `GEEBOON.GBN` into the `GEEBOON-MSD`
    window, then watch the station display.”
@@ -192,10 +193,12 @@ removed rather than left dormant.
 5. Local staging changes only the server-owned temporary package.
 6. Windows UI never uses `Delivered` for preparation.
 7. macOS transfer behavior and wording remain unchanged.
-8. Linux remains save-only.
+8. The rebased Linux automatic-transfer behavior remains unchanged.
 9. Windows preparation may start only the existing fixed read-only discovery
-   PowerShell child followed by the two fixed Explorer processes. Discovery
-   accepts no request input. Explorer uses no shell or request-provided path.
+   PowerShell child followed by the two fixed Explorer views. Discovery accepts
+   no request input. The destination uses Windows ShellExecute only with the
+   validated volume GUID; the source uses fixed system Explorer with no shell
+   or request-provided path.
 10. During Windows preparation, create, write, delete, rename, and copy
     operations may target only the server-owned staging directory, never the
     station root.
@@ -206,7 +209,7 @@ removed rather than left dormant.
 |---|---|
 | Windows shows **Open transfer folders** and macOS shows **Send to station** | Browser test supplies each `/station.action` value and asserts the exact label and guidance |
 | The exact current package is staged locally | Unit test calls preparation with known bytes and compares the staged file byte for byte |
-| One clean measured TC22 opens both locations | Windows-focused test patches the process layer and asserts the complete child list equals the fixed read-only discovery PowerShell invocation followed by one source `explorer.exe /select,<staged path>` launch and one destination `explorer.exe <normalized validated letter>:\` launch. A separate discovery-script assertion rejects request inputs and station mutation commands |
+| One clean measured TC22 opens both locations | Windows-focused tests assert two identical strict discoveries, one destination ShellExecute of the validated volume GUID, and one source `explorer.exe /select,<staged path>` launch. A separate discovery-script assertion rejects request inputs and station mutation commands |
 | Dirty station roots are refused | Unit test creates `.bin` and `.gbn` fixtures and asserts no Explorer process starts |
 | Missing or unhealthy stations fail before folder opening | Unit tests make click-time discovery fail and assert no Explorer launch |
 | A failed re-preparation never silently reuses an older or partial package | Unit tests start with an earlier staged file, then independently fail package construction, discovery, the dirty-root check, and staging. When cleanup succeeds, every case asserts the stale or partial file is absent and no Explorer process starts. When invalidation or partial-file cleanup fails, the file may remain, but the result must explicitly name it as stale, say not to drag it, and start no new Explorer process |
