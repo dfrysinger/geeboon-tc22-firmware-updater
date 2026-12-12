@@ -75,7 +75,10 @@ def stop_color(stops, t):
     return stops[-1][1]
 
 
-PATTERNS = ("grid", "dots", "diagonal", "lines")
+PATTERNS = ("grid", "dots", "diagonal", "lines", "checker", "crosshatch", "waves", "plus")
+
+
+PATTERN_SPAN = 400  # a square this wide covers the 320 x 240 screen turned to any angle
 
 
 def pattern_alpha(kind, size):
@@ -95,6 +98,26 @@ def pattern_alpha(kind, size):
     if kind == "diagonal":
         step = max(2, round(size / 2))
         return step, step, bytes(255 if (x + y) % step == 0 else 0 for y in range(step) for x in range(step))
+    if kind == "checker":
+        return size, size, bytes(255 if (2 * x < size) != (2 * y < size) else 0 for y in range(size) for x in range(size))
+    if kind == "crosshatch":
+        step = max(2, round(size / 2))
+        return step, step, bytes(
+            255 if (x + y) % step == 0 or (x - y) % step == 0 else 0 for y in range(step) for x in range(step)
+        )
+    if kind == "waves":
+        height = max(4, round(size / 2))
+        middle = (height - 1) / 2
+        return size, height, bytes(
+            round(255 * max(0, 1 - abs(y - middle - middle * math.sin(2 * math.pi * (x + 0.5) / size))))
+            for y in range(height) for x in range(size)
+        )
+    if kind == "plus":
+        middle, arm = size // 2, max(1, round(size / 6))
+        return size, size, bytes(
+            255 if (x == middle and abs(y - middle) <= arm) or (y == middle and abs(x - middle) <= arm) else 0
+            for y in range(size) for x in range(size)
+        )
     step = max(2, round(size / 4))  # lines
     return 1, step, bytes(255 if y == 0 else 0 for y in range(step))
 
@@ -123,14 +146,27 @@ def pattern_overlay(pattern):
         raise ValueError("pattern color must be a hex color like #ffffff")
     from PIL import Image
 
+    rotation = number(pattern.get("rotation", 0), 0, 180, "pattern rotation")
     width, height, alpha = pattern_alpha(pattern["kind"], size)
     tile = Image.new("RGBA", (width, height), "#" + color.removeprefix("#"))
     tile.putalpha(Image.frombytes("L", (width, height), alpha))
-    layer = Image.new("RGBA", SIZE, (0, 0, 0, 0))
-    for y in range(0, SIZE[1], height):
-        for x in range(0, SIZE[0], width):
-            layer.paste(tile, (x, y))
-    return faded(layer, opacity)
+    if not rotation:
+        layer = Image.new("RGBA", SIZE, (0, 0, 0, 0))
+        for y in range(0, SIZE[1], height):
+            for x in range(0, SIZE[0], width):
+                layer.paste(tile, (x, y))
+        return faded(layer, opacity)
+    # Turned clockwise about the screen's center: tile a square that covers the screen at any
+    # angle, with a tile corner on the screen's top left as at 0°, turn it, and cut the screen out.
+    # The browser's preview does the same (paintLayers in tc22_editor.html).
+    side = PATTERN_SPAN
+    left, top = (side - SIZE[0]) // 2, (side - SIZE[1]) // 2
+    square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    for y in range(top % height - height, side, height):
+        for x in range(left % width - width, side, width):
+            square.paste(tile, (x, y))
+    square = square.rotate(-rotation, resample=Image.Resampling.BICUBIC)
+    return faded(square.crop((left, top, left + SIZE[0], top + SIZE[1])), opacity)
 
 
 MAX_PLACED = 1280  # a picture can be drawn up to four times the screen's width

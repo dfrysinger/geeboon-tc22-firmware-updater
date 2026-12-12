@@ -981,12 +981,33 @@ class PatternTests(unittest.TestCase):
         self.assertEqual(self.pixel(shrunk, 10, 10), 0)  # black around the smaller picture
         self.assertEqual(self.pixel(shrunk, 160, 120), 0xFFFF)
 
+    def test_every_pattern_draws_and_turns(self):
+        for kind in editor.PATTERNS:
+            for rotation in (0, 45):
+                with self.subTest(kind=kind, rotation=rotation):
+                    layer = editor.pattern_overlay({"kind": kind, "opacity": 100, "size": 16, "rotation": rotation})
+                    self.assertEqual(layer.size, (320, 240))
+                    self.assertGreater(sum(layer.getchannel("A").histogram()[128:]), 300)  # something is drawn
+
+    def test_no_rotation_draws_as_before(self):
+        plain = editor.pattern_overlay({"kind": "lines", "opacity": 100, "size": 16})
+        self.assertEqual(plain.tobytes(), editor.pattern_overlay({"kind": "lines", "opacity": 100, "size": 16, "rotation": 0}).tobytes())
+
+    def test_turning_lines_a_quarter_makes_them_upright(self):
+        upright = editor.pattern_overlay({"kind": "lines", "opacity": 100, "size": 16, "rotation": 90}).getchannel("A")
+        column = [upright.getpixel((x, 120)) for x in range(320)]
+        self.assertEqual(len(set(upright.getpixel((40, y)) for y in range(20, 220))), 1)  # one column is all one value
+        self.assertGreater(max(column), 200)
+        self.assertLess(min(column), 50)
+
     def test_bad_patterns_are_refused(self):
         for pattern in ({"kind": "plaid", "opacity": 50, "size": 16},
                         {"kind": "grid", "opacity": 150, "size": 16},
                         {"kind": "grid", "opacity": 50, "size": 4},
                         {"kind": "grid", "opacity": 50, "size": 16, "color": "red"},
-                        {"kind": "image", "opacity": 50, "size": 16}):
+                        {"kind": "image", "opacity": 50, "size": 16},
+                        {"kind": "grid", "opacity": 50, "size": 16, "rotation": 200},
+                        {"kind": "grid", "opacity": 50, "size": 16, "rotation": "45"}):
             with self.subTest(pattern=pattern), self.assertRaises(ValueError):
                 editor.apply_edits(self.base, self.edits(pattern=pattern))
         good = self.picture(4, 4, "#ffffff")

@@ -23,7 +23,12 @@
   main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 18px; padding: 18px 20px; }
   .left { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; }
   aside { min-height: 0; overflow: auto; border: 1px solid #222b35; border-radius: 14px; background: #141a21;
-          padding: 16px 18px; display: flex; flex-direction: column; gap: 16px; }
+          padding: 16px 8px 16px 18px; display: flex; flex-direction: column; gap: 16px; scrollbar-gutter: stable; }
+  /* 10 px gutter + 8 px padding on the right matches the 18 px on the left. */
+  aside::-webkit-scrollbar { width: 10px; }
+  aside::-webkit-scrollbar-track { background: transparent; }
+  aside::-webkit-scrollbar-thumb { background: #3a4757; border-radius: 5px; border: 3px solid transparent; background-clip: content-box; }
+  aside::-webkit-scrollbar-thumb:hover { background-color: #4d5b6c; }
   aside section + section { padding-top: 16px; border-top: 1px solid #222b35; }
   h2 { margin: 0 0 10px; font-size: 11px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: #93a1ae; }
   .label { display: block; margin: 0 0 8px; color: #bfccd7; }
@@ -171,7 +176,10 @@
   div.color > .pop { top: calc(100% + 6px); left: 0; transform: none; }
   /* Theme library: one scrolling row of cards; the delete button shows on hover or focus. */
   .library { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 3px; margin: 0 -2px;
-             scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #3a4757 transparent; }
+             scroll-snap-type: x proximity; scrollbar-width: none;
+             mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+  .library::-webkit-scrollbar { display: none; }
+  .library.at-end { mask-image: none; }
   .lib-card { position: relative; flex: none; width: 96px; display: grid; gap: 5px; scroll-snap-align: start; }
   .lib-apply { display: block; width: 96px; height: 72px; padding: 0; border: 1px solid #2a3442; border-radius: 8px;
                background: #0b0f14 center / cover no-repeat; cursor: pointer; }
@@ -194,6 +202,11 @@
   .lib-card:hover .lib-del, .lib-card:focus-within .lib-del, .lib-card.arming .lib-del { opacity: 1; }
   .lib-del:hover { background: #3a4757; }
   .lib-del:focus-visible { outline: 2px solid #9de8fa; }
+  .lib-save { position: absolute; left: 50%; top: 44px; transform: translateX(-50%); margin: 0; padding: 3px 12px;
+              border: 0; border-radius: 11px; background: #9de8fa; color: #06202a; font: 600 11px system-ui; cursor: pointer;
+              box-shadow: 0 2px 6px rgb(0 0 0 / 45%); }
+  .lib-save:hover { background: #c9f4ff; }
+  .lib-save:focus-visible { outline: 2px solid #eef3f8; outline-offset: 2px; }
   /* Armed, the whole picture becomes the confirm button. */
   .lib-card.arming .lib-del { top: 0; right: 0; width: 96px; height: 72px; border-radius: 8px;
                               background: rgb(160 38 28 / 88%); font-size: 13px; font-weight: 600; }
@@ -235,7 +248,7 @@
   .picker .guide.v { top: 0; bottom: 0; left: 50%; width: 1px; }
   .picker .guide.h { left: 0; right: 0; top: 50%; height: 1px; }
   .picker .guide.on { background: #9de8fa; }
-  .picker .hair { background: rgb(255 255 255 / 75%); box-shadow: 0 0 0 0.5px rgb(0 0 0 / 50%); }
+  .picker .hair { background: rgb(255 255 255 / 40%); mix-blend-mode: difference; }
   .picker .hair.v { top: 0; bottom: 0; width: 1px; }
   .picker .hair.h { left: 0; right: 0; height: 1px; }
   .picker .dot { width: 14px; height: 14px; margin: -9px 0 0 -9px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #000; }
@@ -264,7 +277,7 @@
   .patterns [aria-pressed="true"] .swatch { box-shadow: 0 0 0 2px #9de8fa; }
   .patterns button:focus-visible { outline: none; }
   .patterns button:focus-visible .swatch { box-shadow: 0 0 0 2px #9de8fa, 0 0 0 4px #141a21, 0 0 0 6px #eef3f8; }
-  .sliders { display: grid; grid-template-columns: auto 1fr 1fr; align-items: center; gap: 10px; }
+  .sliders { display: grid; grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 6px; }
   .sliders div.color { display: block; margin: 0; }
   .photo-card .thumb.checker { background: repeating-conic-gradient(#2a3442 0 25%, #1b2530 0 50%) 0 0 / 12px 12px; }
 
@@ -421,8 +434,7 @@
       <div class="library-head">
         <h2 id="library-heading">Themes</h2>
         <span class="lib-actions">
-          <button id="save-changes" type="button" class="quiet" hidden>Save</button>
-          <button id="add-theme" type="button" class="quiet" title="Keep the current theme in your library">+ Add</button>
+          <button id="add-theme" type="button" class="quiet" title="Keep the current theme as a new theme in your library">+ New</button>
           <button id="open-theme" type="button" class="quiet" title="Import a .tc22theme file someone shared with you. It's added to your library and used.">Import</button>
           <input id="theme-file" type="file" accept=".tc22theme" hidden>
         </span>
@@ -494,6 +506,7 @@
           <div class="color"><button id="pattern-color" type="button" class="color-field" aria-label="Pattern color" aria-haspopup="dialog" aria-expanded="false"><span></span></button></div>
           <span id="pattern-opacity"></span>
           <span id="pattern-size"></span>
+          <span id="pattern-rotation"></span>
         </div>
       </div>
     </section>
@@ -567,7 +580,7 @@
     work: ["Work", "Temperature, logo, power, faults"],
     sleep: ["Sleep", "Sleeping temperature and status"],
     shutdown: ["Shutdown", "Shutdown and scalding protection"],
-    info: ["Information", "Setpoint and instructions"],
+    info: ["Subtext", "Setpoint and instructions"],
   };
   const byId = id => document.getElementById(id);
   const controls = {};
@@ -578,7 +591,7 @@
   let firmwareVersion = "";
   let kind = "photo";  // background: photo, solid, linear or radial
   let center = [50, 50], angle = 180;
-  const pattern = {on: false, kind: "grid", opacity: 25, size: 16};
+  const pattern = {on: false, kind: "grid", opacity: 25, size: 16, rotation: 0};
   // Where a picture sits on the 320 x 240 screen: its size in screen pixels, its center in percent.
   const PRESETS = ["fit", "fill", "stretch", "custom"];
   const placement = () => ({width: 320, height: 240, x: 50, y: 50, opacity: 100, repeat: false, lock: true, preset: "fit"});
@@ -623,7 +636,7 @@
 
   function patternSettings() {
     if (!pattern.on) return null;
-    return {kind: pattern.kind, opacity: pattern.opacity, size: pattern.size, color: patternColor.value};
+    return {kind: pattern.kind, opacity: pattern.opacity, size: pattern.size, color: patternColor.value, rotation: pattern.rotation};
   }
   const placed = ({width, height, x, y, opacity, repeat}) => ({width, height, x, y, opacity, repeat});
   function overlaySettings() {
@@ -692,6 +705,18 @@
     if (name === "grid") alpha = (x, y) => x === 0 || y === 0;
     else if (name === "dots") alpha = (x, y) => Math.min(1, Math.max(0, 1.7 - Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2)));
     else if (name === "diagonal") { width = height = Math.max(2, Math.round(size / 2)); alpha = (x, y) => (x + y) % width === 0; }
+    else if (name === "checker") alpha = (x, y) => (2 * x < size) !== (2 * y < size);
+    else if (name === "crosshatch") {
+      width = height = Math.max(2, Math.round(size / 2));
+      alpha = (x, y) => (x + y) % width === 0 || ((x - y) % width + width) % width === 0;
+    } else if (name === "waves") {
+      height = Math.max(4, Math.round(size / 2));
+      const middle = (height - 1) / 2;
+      alpha = (x, y) => Math.max(0, 1 - Math.abs(y - middle - middle * Math.sin(2 * Math.PI * (x + 0.5) / size)));
+    } else if (name === "plus") {
+      const middle = Math.floor(size / 2), arm = Math.max(1, Math.round(size / 6));
+      alpha = (x, y) => (x === middle && Math.abs(y - middle) <= arm) || (y === middle && Math.abs(x - middle) <= arm);
+    }
     else { width = 1; height = Math.max(2, Math.round(size / 4)); alpha = (x, y) => y === 0; }
     const canvas = Object.assign(document.createElement("canvas"), {width, height});
     const context = canvas.getContext("2d");
@@ -741,6 +766,13 @@
       pat.style.backgroundImage = `url("${tile.url}")`;
       pat.style.backgroundSize = `${tile.width * scale}px ${tile.height * scale}px`;
       pat.style.opacity = pattern.opacity / 100;
+      // Turned: a 400 px square around the screen's center, with a tile corner on the screen's
+      // top left as at 0°, turned clockwise (pattern_overlay in tc22_editor.py does the same).
+      const turned = pattern.rotation > 0;
+      Object.assign(pat.style, turned ? {
+        left: `${-40 * scale}px`, top: `${-80 * scale}px`, width: `${400 * scale}px`, height: `${400 * scale}px`,
+        backgroundPosition: `${40 * scale}px ${80 * scale}px`, transform: `rotate(${pattern.rotation}deg)`,
+      } : {left: "", top: "", width: "", height: "", backgroundPosition: "", transform: ""});
     }
     over.hidden = upto !== "overlay";
     if (!over.hidden) Object.assign(over.style, overlayLayerCss(scale));
@@ -1658,7 +1690,8 @@
 
   // ---- Pattern ----
   const patternColor = colorField(byId("pattern-color"), "#ffffff");
-  const PATTERNS = [["grid", "Grid"], ["dots", "Dots"], ["diagonal", "Diagonal"], ["lines", "Lines"]];
+  const PATTERNS = [["grid", "Grid"], ["dots", "Dots"], ["diagonal", "Diagonal"], ["lines", "Lines"],
+                    ["checker", "Checker"], ["crosshatch", "Crosshatch"], ["waves", "Waves"], ["plus", "Plus"]];
   PATTERNS.forEach(([name, label]) => {
     const button = Object.assign(document.createElement("button"), {type: "button"});
     button.dataset.kind = name;
@@ -1698,6 +1731,8 @@
       get: () => pattern.opacity, set: value => { pattern.opacity = value; update(); }}),
     numField(byId("pattern-size"), {label: "Size", unit: "px", min: 8, max: 64, speed: 0.25,
       get: () => pattern.size, set: value => { pattern.size = value; update(); }}),
+    numField(byId("pattern-rotation"), {label: "Turn", unit: "°", min: 0, max: 180, speed: 0.5,
+      get: () => pattern.rotation, set: value => { pattern.rotation = value; update(); }}),
   ];
 
   // ---- Overlay picture ----
@@ -1805,7 +1840,8 @@
       stops: stops.map(({color, position}) => ({color, position})),
       angle,
       center,
-      pattern: {on: pattern.on, kind: pattern.kind, opacity: pattern.opacity, size: pattern.size, color: patternColor.value},
+      pattern: {on: pattern.on, kind: pattern.kind, opacity: pattern.opacity, size: pattern.size, color: patternColor.value,
+                rotation: pattern.rotation},
       overlay: {on: overlay.on, ...placed(overlay), lock: overlay.lock, preset: overlay.preset},
     };
   }
@@ -1931,12 +1967,9 @@
       card.classList.toggle("active", mine && !changed);
       card.classList.toggle("edited", mine && changed);
       card.querySelector(".lib-apply").setAttribute("aria-pressed", String(mine && !changed));
+      // Changes to a theme of your own can be saved into it; a preset's go to a new theme (+ New).
+      card.querySelector(".lib-save").hidden = !(mine && changed && !isPreset({id: card.dataset.id}));
     });
-    // Changes to a theme of your own can be saved into it; a preset's go to a new theme (+ Add).
-    const base = changed && library.items.find(item => item.id === activeTheme.id);
-    const save = byId("save-changes");
-    save.hidden = !base || isPreset(base);
-    if (!save.hidden) save.title = `Save your changes to “${base.name}”`;
   }
 
   function saveInto(item) {
@@ -1947,10 +1980,6 @@
     saveState();
     schedule();
   }
-  byId("save-changes").addEventListener("click", () => {
-    const base = library.items.find(item => item.id === activeTheme.id);
-    if (base && !isPreset(base)) saveInto(base);
-  });
 
   // Work that isn't in the library as it is: not an unchanged library theme, and not the
   // untouched firmware theme.
@@ -2047,7 +2076,7 @@
       image: fill === "photo" ? pictures.photo?.data || null : null,
       photo: fill === "photo" ? placed({...placement(), ...theme.photo}) : null,
       backgroundFill,
-      pattern: pat?.on ? {kind: pat.kind, opacity: pat.opacity, size: pat.size, color: pat.color} : null,
+      pattern: pat?.on ? {kind: pat.kind, opacity: pat.opacity, size: pat.size, color: pat.color, rotation: pat.rotation || 0} : null,
       overlay: theme.overlay?.on && pictures.overlay?.data ? {image: pictures.overlay.data, ...placed({...placement(), ...theme.overlay})} : null,
       state: stateIds[0],
     };
@@ -2105,8 +2134,10 @@
       card.dataset.id = item.id;
       card.setAttribute("role", "listitem");
       card.innerHTML = `<button type="button" class="lib-apply"></button><span class="lib-name"></span>`
-        + `<button type="button" class="lib-del">✕</button>`;
-      const [apply, name, remove] = card.children;
+        + `<button type="button" class="lib-del">✕</button><button type="button" class="lib-save" hidden>Save</button>`;
+      const [apply, name, remove, save] = card.children;
+      save.title = `Save your changes to “${item.name}”`;
+      save.addEventListener("click", () => saveInto(item));
       apply.title = `Use “${item.name}”`;
       apply.setAttribute("aria-label", `Use the ${item.name} theme`);
       if (item.thumb?.version === firmwareVersion && item.thumb.url) apply.style.backgroundImage = `url("${item.thumb.url}")`;
@@ -2134,8 +2165,16 @@
       row.append(card);
     }
     row.scrollLeft = scroll;
+    libraryEnd();
     markActive();
   }
+  // The row's right edge fades while there's more to scroll to.
+  const libraryEnd = () => {
+    const row = byId("library");
+    row.classList.toggle("at-end", row.scrollLeft + row.clientWidth >= row.scrollWidth - 2);
+  };
+  byId("library").addEventListener("scroll", libraryEnd, {passive: true});
+  addEventListener("resize", libraryEnd);
   function rename(card, item) {
     if (!card) return;
     const label = card.querySelector(".lib-name");
@@ -2265,6 +2304,7 @@
       if (PATTERNS.some(([name]) => name === p.kind)) pattern.kind = p.kind;
       if (inRange(p.opacity, 0, 100)) pattern.opacity = Math.round(p.opacity);
       if (inRange(p.size, 8, 64)) pattern.size = Math.round(p.size);
+      pattern.rotation = inRange(p.rotation, 0, 180) ? Math.round(p.rotation) : 0;
       if (hexColor(p.color)) patternColor.value = p.color;
     }
     const o = saved.overlay;
