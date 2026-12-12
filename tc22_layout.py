@@ -7,7 +7,7 @@ BIN and GBN. It contains no firmware payloads or USB captures.
 import base64
 import zlib
 
-from geeboon_replay_image import IMAGE_SIZE, SECTOR, SEQUENCE
+from tc22_replay_image import IMAGE_SIZE, SECTOR, SEQUENCE
 
 _FIXTURE = (
     "eNrt3M1rE0EcxvFnN1IjUoKIioi4IiKlJLp9UQ+C3U1jm7ZJoLtKeyh90fiCxtq0omIpuXjoTTxb6EVK"

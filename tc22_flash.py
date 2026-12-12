@@ -12,12 +12,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from geeboon_layout import BOOT, BIN_METADATA, CLEAN_FAT, GBN_METADATA
-from geeboon_replay_image import (
+from tc22_layout import BOOT, BIN_METADATA, CLEAN_FAT, GBN_METADATA
+from tc22_replay_image import (
     CHUNK_SIZE, FIRMWARE_SIZE, IMAGE_SIZE, REFERENCE_SHA256, SECTOR, SEQUENCE,
     plan_from_metadata, read_regular, set_fat12_entry,
 )
-from geeboon_theme import HEADER_SIZE, parse_base
+from tc22_theme import HEADER_SIZE, parse_base
 
 STOCK_128_SHA256 = "d32587afc1933f8d40611ce8b76ea0dbeda20cd246104a4bfae17553427e6b15"
 DISKUTIL = "/usr/sbin/diskutil"
@@ -235,9 +235,9 @@ def linux_flash(identity, build_plan, write):
 def station_check():
     """Raise ValueError unless exactly one station in update mode is attached. Never writes."""
     if sys.platform == "win32":
-        import geeboon_windows
+        import tc22_windows
 
-        geeboon_windows.discover()
+        tc22_windows.discover()
     elif sys.platform.startswith("linux"):
         linux_identify()
     else:
@@ -440,7 +440,7 @@ def main():
                 base, version = parse_base(package, suffix, require_known=False)
                 if version is None:
                     try:
-                        from geeboon_preview import verify_layout
+                        from tc22_preview import verify_layout
                     except ImportError as error:
                         raise ValueError("unlisted firmware needs the preview dependencies to verify") from error
                     verify_layout(base)  # proves it is TC22/HC24 firmware; raises otherwise
@@ -458,16 +458,16 @@ def main():
             else:
                 alternate_layout = args.installed_version == "1.28"
         if sys.platform == "win32":
-            import geeboon_windows
+            import tc22_windows
 
-            station = geeboon_windows.discover()
+            station = tc22_windows.discover()
             print(f"Verified GEEBOON-MSD at {station.drive_letter}:\\ "
                   f"(USB 0484:5722, 512 KiB)", flush=True)
             if not (args.read_media or args.write):
                 return
-            if not geeboon_windows.is_admin():
+            if not tc22_windows.is_admin():
                 # Raw disk access needs administrator rights: run again elevated.
-                code = geeboon_windows.run_elevated(Path(__file__).resolve(), elevated_arguments(args))
+                code = tc22_windows.run_elevated(Path(__file__).resolve(), elevated_arguments(args))
                 if code:
                     parser.exit(code)
                 return
@@ -479,7 +479,7 @@ def main():
                     print(f"Package SHA-256: {digest(package)}", flush=True)
                 return plan
 
-            geeboon_windows.raw_flash(station, build_plan, args.write)
+            tc22_windows.raw_flash(station, build_plan, args.write)
             return
         if sys.platform.startswith("linux"):
             identity, _ = linux_identify()

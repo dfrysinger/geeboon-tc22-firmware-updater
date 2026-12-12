@@ -1,7 +1,7 @@
 // Unofficial TC22 Firmware Tool: a small native window around the editor.
 //
 // Built locally by "Make Mac App.command" (no downloaded binary, so no signing or
-// notarization). The app starts the editor (geeboon_editor.py) as its own child
+// notarization). The app starts the editor (tc22_editor.py) as its own child
 // process and shows its page in a WKWebView. Starting the editor itself matters:
 // macOS privacy protection lets the flasher open the station's disk only if the app
 // it runs under has Full Disk Access, so the grant goes to this app alone.
@@ -58,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         guard let project = Bundle.main.object(forInfoDictionaryKey: "TC22ProjectDir") as? String else {
             return showMessage("Can't find the project folder", "Rebuild the app with Make Mac App.command.")
         }
-        let launcher = URL(fileURLWithPath: project).appendingPathComponent("Geeboon Theme Editor.command")
+        let launcher = URL(fileURLWithPath: project).appendingPathComponent("TC22 Theme Editor.command")
         guard FileManager.default.isExecutableFile(atPath: launcher.path) else {
             return showMessage("Can't find the project folder",
                                "Expected it at \(project). If you moved it, run Make Mac App.command again there.")

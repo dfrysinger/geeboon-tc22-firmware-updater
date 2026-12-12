@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from geeboon_theme import COLOR_OFFSET, IMAGE_END, IMAGE_OFFSET, SIZE, parse_base, rgb888
+from tc22_theme import COLOR_OFFSET, IMAGE_END, IMAGE_OFFSET, SIZE, parse_base, rgb888
 
 FLASH = 0x0800C000
 LCD_GPIO_DATA = 0x40011010  # LCD data port; same board in every known build

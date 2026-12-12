@@ -10,8 +10,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import geeboon_flash as flash
-import geeboon_windows as windows
+import tc22_flash as flash
+import tc22_windows as windows
 
 
 def _no_real_authopen(*args, **kwargs):
@@ -19,9 +19,9 @@ def _no_real_authopen(*args, **kwargs):
 
 
 flash.authopen = _no_real_authopen
-import geeboon_layout as layout
-import geeboon_replay_image as replay
-from geeboon_layout import clean_image
+import tc22_layout as layout
+import tc22_replay_image as replay
+from tc22_layout import clean_image
 
 
 class LayoutTests(unittest.TestCase):
@@ -94,7 +94,7 @@ class DeviceTests(unittest.TestCase):
         image = clean_image()
         package = bytes(replay.FIRMWARE_SIZE)
         for version, start in (("1.28", 40), ("1.31", 52)):
-            argv = ["geeboon_flash.py", "--write", "--installed-version", version, "stock.bin"]
+            argv = ["tc22_flash.py", "--write", "--installed-version", version, "stock.bin"]
             with (
                 self.subTest(version=version),
                 patch.object(sys, "argv", argv),
@@ -139,13 +139,13 @@ class DeviceTests(unittest.TestCase):
     def test_theme_cli_needs_no_appver_only_a_recognized_model(self):
         image = clean_image()
         for version, ok in (("1.22", True), (None, False)):
-            argv = ["geeboon_flash.py", "--write", "theme.gbn"]
+            argv = ["tc22_flash.py", "--write", "theme.gbn"]
             with (
                 self.subTest(version=version),
                 patch.object(sys, "argv", argv),
                 patch.object(flash, "read_regular", return_value=bytes(371200)),
                 patch.object(flash, "parse_base", return_value=(bytes(369152), version)),
-                patch("geeboon_preview.verify_layout", side_effect=ValueError("found 0 candidates")),
+                patch("tc22_preview.verify_layout", side_effect=ValueError("found 0 candidates")),
                 patch.object(flash, "identify", return_value=(("disk9", 1), {})), patch.object(flash.sys, "platform", "darwin"), patch.object(flash.os, "geteuid", return_value=0, create=True),
                 patch.object(flash, "check_mounted"),
                 patch.object(flash, "open_media", return_value=123),
@@ -639,7 +639,7 @@ class WindowsTransferTests(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "win32", "uses Windows drive semantics")
     def test_staging_folder_cannot_be_on_the_station_drive(self):
-        path = Path(r"E:\geeboon-transfer-test")
+        path = Path(r"E:\tc22-transfer-test")
         with self.assertRaisesRegex(ValueError, "temporary folder points at the station"):
             windows._ensure_staging_directory(path, self.station())
         self.assertFalse(path.exists())
@@ -702,7 +702,7 @@ class DropTests(unittest.TestCase):
     def setUp(self):
         global editor
         try:
-            import geeboon_editor as editor
+            import tc22_editor as editor
         except ImportError as error:  # unicorn missing on this interpreter
             self.skipTest(str(error))
 
@@ -752,8 +752,31 @@ class DropTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no TC22/HC24 firmware inside"):
             editor.unpack_firmware(data, "x.zip")
 
+    def test_windows_cache_uses_the_shared_local_app_data_root(self):
+        root = Path(r"C:\Users\fixture\AppData\Local")
+        with patch.object(editor.sys, "platform", "win32"), \
+                patch.dict(editor.os.environ, {"LOCALAPPDATA": str(root)}, clear=True):
+            self.assertEqual(
+                editor.cache_dir(),
+                root / "TC22 Firmware Tool" / "Cache",
+            )
+
+    def test_windows_cache_requires_local_app_data(self):
+        with patch.object(editor.sys, "platform", "win32"), \
+                patch.dict(editor.os.environ, {}, clear=True):
+            with self.assertRaisesRegex(OSError, "Local App Data"):
+                editor.cache_dir()
+
+    def test_unwritable_cache_remains_a_best_effort_speedup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            blocked = Path(directory) / "Cache"
+            blocked.write_text("not a directory")
+            with patch.object(editor, "cache_dir", return_value=blocked), \
+                    patch.object(editor, "available_states", return_value=[0]):
+                self.assertEqual(editor.cached_states(b"firmware", object()), [0])
+
     def test_each_system_runs_the_flasher_with_the_rights_it_needs(self):
-        flasher, path = Path("/x/geeboon_flash.py"), Path("/t/theme.gbn")
+        flasher, path = Path("/x/tc22_flash.py"), Path("/t/theme.gbn")
         with patch.object(editor.sys, "platform", "darwin"):
             self.assertEqual(editor.flasher_command(flasher, path)[1:], ["-B", str(flasher), "--write", str(path)])
         with patch.object(editor.sys, "platform", "win32"):  # the flasher elevates itself

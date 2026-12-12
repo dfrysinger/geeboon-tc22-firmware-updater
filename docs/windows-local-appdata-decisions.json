@@ -1,0 +1,50 @@
+{
+  "revision": "windows-local-appdata-decisions-r1",
+  "events": [
+    {
+      "event_id": "windows-local-appdata-000",
+      "question": "Should generated Windows state move out of the extracted release folder into %LOCALAPPDATA%\\TC22 Firmware Tool, with WebView2, Python, and cache subdirectories?",
+      "recommended_answer": "Yes. Keep the portable ZIP, but place mutable WebView2, Python, and cache data under one standard per-user Local AppData root.",
+      "user_answer": "great lets do that",
+      "context": "The user approved the recommendation after comparing portable ZIP, installer, and MSIX approaches.",
+      "authority": "task-specific product direction",
+      "resolved": true
+    },
+    {
+      "event_id": "windows-local-appdata-001",
+      "question": "Should we migrate the existing TC22 Firmware Tool.exe.WebView2 folder into Local AppData, or treat this as a pre-release change and start with fresh editor state?",
+      "recommended_answer": "Do not add migration code because no public release exists and profile migration adds locking and partial-move failure cases only for test copies.",
+      "user_answer": "no migratoin code",
+      "context": "The user approved moving generated Windows data to Local AppData, then selected the pre-release cutover behavior.",
+      "authority": "task-specific product decision",
+      "resolved": true
+    },
+    {
+      "event_id": "windows-local-appdata-002",
+      "question": "Should the browser fallback, Geeboon Theme Editor.cmd, also place its private Python environment in Local AppData instead of creating .venv beside the support files?",
+      "recommended_answer": "Yes. Every Windows launch path should use %LOCALAPPDATA%\\TC22 Firmware Tool so neither releases nor source checkouts accumulate generated runtime data.",
+      "user_answer": "yes and lets rename all those support files, I dont want to use that brands name, we are not an official installer",
+      "context": "The answer approves Local AppData for the Windows browser fallback and adds a requirement to remove the vendor brand from the support-file names because this project is not an official installer.",
+      "authority": "task-specific product and naming decision",
+      "resolved": true
+    },
+    {
+      "event_id": "windows-local-appdata-003",
+      "question": "What replacement naming should we use for the internal files?",
+      "recommended_answer": "Use the neutral tc22_ prefix throughout, including TC22 Theme Editor.cmd and matching tc22_*.py and tc22_editor.html names.",
+      "user_answer": "yes and what is the cmd file? how is it different than the exe?",
+      "context": "The answer approves the neutral tc22_ naming convention and asks for clarification about the role of the Windows command file.",
+      "authority": "task-specific naming decision",
+      "resolved": true
+    },
+    {
+      "event_id": "windows-local-appdata-004",
+      "question": "Should the command script remain as an internal-only bootstrap named start-editor.cmd inside Support, while the executable remains the sole user-facing entry point?",
+      "recommended_answer": "Yes. Keep the proven bootstrap boundary, remove the tempting branded launcher name, and avoid moving Python setup logic into C#.",
+      "user_answer": "yes",
+      "context": "The user approved keeping the command script only as an internal implementation file after its role was explained.",
+      "authority": "task-specific architecture and UX decision",
+      "resolved": true
+    }
+  ]
+}

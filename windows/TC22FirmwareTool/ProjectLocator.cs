@@ -27,7 +27,7 @@ internal static class ProjectLocator
         }
 
         throw new DirectoryNotFoundException(
-            "Can't find geeboon_editor.py. Rebuild the app with \"Make Windows App.cmd\" from the project folder.");
+            "Can't find tc22_editor.py. Rebuild the app with \"Make Windows App.cmd\" from the project folder.");
     }
 
     private static string RequireProject(string directory)
@@ -39,10 +39,10 @@ internal static class ProjectLocator
         }
 
         throw new DirectoryNotFoundException(
-            $"TC22_PROJECT_DIR does not point to a Geeboon project folder: {fullPath}");
+            $"TC22_PROJECT_DIR does not point to a TC22 project folder: {fullPath}");
     }
 
     private static bool IsProject(string directory) =>
-        File.Exists(Path.Combine(directory, "geeboon_editor.py")) &&
-        File.Exists(Path.Combine(directory, "Geeboon Theme Editor.cmd"));
+        File.Exists(Path.Combine(directory, "tc22_editor.py")) &&
+        File.Exists(Path.Combine(directory, "start-editor.cmd"));
 }

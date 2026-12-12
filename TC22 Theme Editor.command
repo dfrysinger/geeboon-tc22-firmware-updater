@@ -28,4 +28,4 @@ if [[ ! -x .venv/bin/python ]] || ! .venv/bin/python -c "import unicorn, PIL" 2>
   status 0.95 "Starting…"
 fi
 print "Starting the editor. Leave this window open while you use it; close it to quit."
-exec .venv/bin/python -B geeboon_editor.py "$@"
+exec .venv/bin/python -B tc22_editor.py "$@"

@@ -21,10 +21,10 @@ from urllib.parse import unquote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from geeboon_preview import (
+from tc22_preview import (
     STATES, available_states, load_package, locate, png_data, render, supported_package,
 )
-from geeboon_theme import (
+from tc22_theme import (
     COLORS, COLOR_OFFSET, IMAGE_END, IMAGE_OFFSET, SIZE, encode_pixels, make_gbn,
     parse_color, rgb565, rgb888,
 )
@@ -261,7 +261,10 @@ def cache_dir():
     if sys.platform == "darwin":
         root = Path.home() / "Library/Caches"
     elif sys.platform == "win32":
-        root = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if not local_app_data:
+            raise OSError("Windows did not provide a Local App Data folder")
+        return Path(local_app_data) / "TC22 Firmware Tool" / "Cache"
     else:
         root = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
     return root / "tc22-firmware-tool"
@@ -328,12 +331,12 @@ def send_supported():
 def station_status():
     """Whether exactly one Geeboon station in USB update mode is attached. Never writes."""
     if sys.platform == "win32":
-        import geeboon_windows
+        import tc22_windows
 
         # "manual": File Explorer is the fallback when sending isn't possible.
         try:
-            geeboon_windows.discover()
-        except geeboon_windows.NoStation:
+            tc22_windows.discover()
+        except tc22_windows.NoStation:
             return {"connected": False, "action": "send", "manual": True}
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             return {
@@ -350,10 +353,10 @@ def station_status():
             "action": "unsupported",
             "problem": SEND_UNSUPPORTED,
         }
-    import geeboon_flash
+    import tc22_flash
 
     try:
-        geeboon_flash.station_check()
+        tc22_flash.station_check()
     except ValueError as error:
         if "found 0" in str(error):
             return {"connected": False, "action": "send"}
@@ -381,7 +384,7 @@ def flasher_command(flasher, path):
     """The command that runs the flasher with the rights it needs on this system."""
     if sys.platform == "darwin":
         # The flasher stays unprivileged and asks Apple's authopen for the disk, which
-        # shows the password dialog; see geeboon_flash.authopen for why not sudo.
+        # shows the password dialog; see tc22_flash.authopen for why not sudo.
         return [sys.executable, "-B", str(flasher), "--write", str(path)]
     if sys.platform == "win32":
         # The flasher runs itself again as administrator (the Windows permission prompt).
@@ -411,12 +414,12 @@ def send_stage(line):
 
 def prepare_manual_transfer(package, directory, progress=lambda stage, done, total: None):
     """Windows fallback: stage the package locally and open two File Explorer views to drag between."""
-    import geeboon_windows
+    import tc22_windows
 
     progress("station", 0, 0)
     try:
-        source, root = geeboon_windows.prepare_transfer(package, directory)
-    except geeboon_windows.NoStation:
+        source, root = tc22_windows.prepare_transfer(package, directory)
+    except tc22_windows.NoStation:
         return {
             "ok": False,
             "error": (
@@ -435,13 +438,13 @@ def prepare_manual_transfer(package, directory, progress=lambda stage, done, tot
 
 
 def send_to_station(package, progress=lambda stage, done, total: None):
-    """Write a theme package to the station via geeboon_flash.py. Returns a dict describing the outcome.
+    """Write a theme package to the station via tc22_flash.py. Returns a dict describing the outcome.
 
     progress(stage, done, total) is called as the flasher reports each step."""
     if not send_supported():
         return {"ok": False, "error": SEND_UNSUPPORTED}
-    flasher = Path(__file__).with_name("geeboon_flash.py")
-    with tempfile.TemporaryDirectory(prefix="geeboon-send-") as directory:
+    flasher = Path(__file__).with_name("tc22_flash.py")
+    with tempfile.TemporaryDirectory(prefix="tc22-send-") as directory:
         path = Path(directory) / "theme.gbn"
         path.write_bytes(package)
         os.chmod(directory, 0o755)  # the elevated flasher may run as another user
@@ -475,10 +478,10 @@ def send_to_station(package, progress=lambda stage, done, total: None):
     error = result.stderr.strip() or output
     if "authorization was cancelled" in error or (sys.platform.startswith("linux") and result.returncode == 126):
         return {"ok": False, "cancelled": True, "error": "Cancelled. Nothing was sent."}
-    if sys.platform.startswith("linux") and result.returncode == 127 and "geeboon_flash" not in error:
+    if sys.platform.startswith("linux") and result.returncode == 127 and "tc22_flash" not in error:
         return {"ok": False, "error": "Couldn't get administrator rights (no polkit password prompt was available)."}
     error = (error.splitlines() or ["unknown error"])[-1]
-    error = re.sub(r"^geeboon_flash\.py: ", "", error)
+    error = re.sub(r"^tc22_flash\.py: ", "", error)
     if "found 0" in error:
         error = "the station isn't connected. Plug it in and wait for USB ON, then send again."
     elif sys.platform == "darwin" and "Operation not permitted" in error and "/dev/rdisk" in error:
@@ -501,9 +504,9 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
     favicon = favicon_path.read_bytes() if favicon_path.is_file() else None
     windows_transfer_directory = None
     if sys.platform == "win32":
-        import geeboon_windows
+        import tc22_windows
 
-        windows_transfer_directory = geeboon_windows.new_staging_path()
+        windows_transfer_directory = tc22_windows.new_staging_path()
     current = {
         "firmware": firmware,
         "windows_transfer_directory": windows_transfer_directory,
@@ -605,9 +608,9 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
                         )
                     send_reserved = True
                     if self.path == "/prepare":
-                        import geeboon_windows
+                        import tc22_windows
 
-                        geeboon_windows.clear_staged_package(
+                        tc22_windows.clear_staged_package(
                             current["windows_transfer_directory"]
                         )
                 payload, state = apply_edits(loaded.base, json.loads(self.rfile.read(length)))
@@ -653,7 +656,7 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
                 pass
     finally:
         if windows_transfer_directory is not None:
-            geeboon_windows.cleanup_staging_directory(windows_transfer_directory)
+            tc22_windows.cleanup_staging_directory(windows_transfer_directory)
 
 
 def main():

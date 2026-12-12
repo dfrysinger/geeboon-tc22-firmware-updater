@@ -26,6 +26,14 @@ internal sealed class MainForm : Form
 
     public MainForm(string projectDirectory)
     {
+        var webViewData = WebViewUserDataFolder(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+        Directory.CreateDirectory(webViewData);
+        _webView.CreationProperties = new CoreWebView2CreationProperties
+        {
+            UserDataFolder = webViewData,
+        };
+
         Text = "Unofficial TC22 Firmware Tool";
         using (var icon = typeof(MainForm).Assembly.GetManifestResourceStream("tc22-firmware-tool.ico"))
         {
@@ -58,6 +66,17 @@ internal sealed class MainForm : Form
             _closing.Cancel();
             _server.Dispose();
         };
+    }
+
+    internal static string WebViewUserDataFolder(string localAppData)
+    {
+        if (string.IsNullOrWhiteSpace(localAppData))
+        {
+            throw new InvalidOperationException(
+                "Windows did not provide a Local App Data folder.");
+        }
+
+        return Path.Combine(localAppData, "TC22 Firmware Tool", "WebView2");
     }
 
     private async Task StartAsync()

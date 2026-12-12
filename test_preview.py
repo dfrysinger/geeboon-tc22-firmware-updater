@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-import geeboon_preview as preview
+import tc22_preview as preview
 
 FLASH = preview.FLASH
 

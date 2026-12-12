@@ -29,9 +29,11 @@ public sealed class WrapperTests
     public void ProjectLocatorFindsAProjectFromThePublishedAppFolder()
     {
         using var directory = new TemporaryDirectory();
-        File.WriteAllText(Path.Combine(directory.Path, "geeboon_editor.py"), "");
-        File.WriteAllText(Path.Combine(directory.Path, "Geeboon Theme Editor.cmd"), "");
-        var app = Directory.CreateDirectory(Path.Combine(directory.Path, "Unofficial TC22 Firmware Tool"));
+        File.WriteAllText(Path.Combine(directory.Path, "tc22_editor.py"), "");
+        File.WriteAllText(Path.Combine(directory.Path, "start-editor.cmd"), "");
+        var app = Directory.CreateDirectory(Path.Combine(
+            directory.Path,
+            "Unofficial TC22 Firmware Tool"));
 
         Assert.Equal(directory.Path, ProjectLocator.Find(app.FullName));
     }
@@ -41,8 +43,8 @@ public sealed class WrapperTests
     {
         using var directory = new TemporaryDirectory();
         var support = Directory.CreateDirectory(Path.Combine(directory.Path, "Support"));
-        File.WriteAllText(Path.Combine(support.FullName, "geeboon_editor.py"), "");
-        File.WriteAllText(Path.Combine(support.FullName, "Geeboon Theme Editor.cmd"), "");
+        File.WriteAllText(Path.Combine(support.FullName, "tc22_editor.py"), "");
+        File.WriteAllText(Path.Combine(support.FullName, "start-editor.cmd"), "");
 
         Assert.Equal(support.FullName, ProjectLocator.Find(directory.Path));
     }
@@ -51,7 +53,7 @@ public sealed class WrapperTests
     public void EditorCommandIsHiddenAndDisablesTheBrowser()
     {
         using var directory = new TemporaryDirectory();
-        var launcher = Path.Combine(directory.Path, "Geeboon Theme Editor.cmd");
+        var launcher = Path.Combine(directory.Path, "start-editor.cmd");
         File.WriteAllText(launcher, "@exit /b 0");
 
         var startInfo = EditorServer.CreateStartInfo(directory.Path, 8123);
@@ -61,6 +63,18 @@ public sealed class WrapperTests
         Assert.True(startInfo.RedirectStandardOutput);
         Assert.Contains("--port 8123 --no-browser", startInfo.Arguments);
         Assert.Contains("--wrapper-token test-wrapper-token", startInfo.Arguments);
+    }
+
+    [Fact]
+    public void WebViewDataUsesTheProvidedLocalAppDataRoot()
+    {
+        var root = Path.Combine("C:", "Users", "fixture", "AppData", "Local");
+
+        Assert.Equal(
+            Path.Combine(root, "TC22 Firmware Tool", "WebView2"),
+            MainForm.WebViewUserDataFolder(root));
+        Assert.Throws<InvalidOperationException>(
+            () => MainForm.WebViewUserDataFolder(""));
     }
 
     [Fact]

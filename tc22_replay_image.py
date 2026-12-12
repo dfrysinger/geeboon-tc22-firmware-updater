@@ -153,7 +153,7 @@ def plan_from_metadata(boot, metadata, image, replacement, *, theme=False, prefe
 
 
 def write_image(path, image, writes):
-    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".geeboon-") as directory:
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".tc22-") as directory:
         temporary = Path(directory) / "replay.img"
         with temporary.open("xb", buffering=0) as output:
             if output.write(image) != len(image):
@@ -168,7 +168,7 @@ def write_image(path, image, writes):
 
 
 def main():
-    from geeboon_layout import BOOT, BIN_METADATA, clean_image
+    from tc22_layout import BOOT, BIN_METADATA, clean_image
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path, help="stock .bin or custom .gbn")
@@ -186,7 +186,7 @@ def main():
             raise ValueError("replacement must be a .bin or .gbn file")
         package = read_regular(args.package)
         if suffix == ".gbn":
-            from geeboon_theme import parse_base
+            from tc22_theme import parse_base
 
             if args.installed_version is None:
                 raise ValueError("for a .gbn theme, supply the station's AppVER with --installed-version")

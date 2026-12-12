@@ -31,15 +31,15 @@ if errorlevel 1 goto build_failed
 copy /y "%APP_OUTPUT%\Unofficial TC22 Firmware Tool.exe" "%RELEASE%\" >nul
 if errorlevel 1 goto build_failed
 for %%F in (
-  "Geeboon Theme Editor.cmd"
-  "geeboon_editor.html"
-  "geeboon_editor.py"
-  "geeboon_flash.py"
-  "geeboon_layout.py"
-  "geeboon_preview.py"
-  "geeboon_replay_image.py"
-  "geeboon_theme.py"
-  "geeboon_windows.py"
+  "start-editor.cmd"
+  "tc22_editor.html"
+  "tc22_editor.py"
+  "tc22_flash.py"
+  "tc22_layout.py"
+  "tc22_preview.py"
+  "tc22_replay_image.py"
+  "tc22_theme.py"
+  "tc22_windows.py"
 ) do (
   copy /y "%%~F" "%SUPPORT%\" >nul
   if errorlevel 1 goto build_failed

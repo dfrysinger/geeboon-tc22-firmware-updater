@@ -4,10 +4,10 @@ Build custom Geeboon `.gbn` themes and update a Geeboon TC22 from macOS, Linux, 
 
 | Tool | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| `geeboon_theme.py`: build and inspect themes | Tested | Portable Python; not validated here | Portable Python; not validated here |
-| `geeboon_editor.py`: customize, preview, transfer | Tested on a TC22 | Tested on a TC22; the guided File Explorer fallback is also tested | Tested on a TC22 (Debian 12) |
-| `geeboon_flash.py`: live firmware and theme transfer | Tested on a TC22 | Tested on a TC22 | Tested on a TC22 (Debian 12) |
-| `geeboon_replay_image.py`: offline capture replay | Tested | Portable Python; not validated here | Portable Python; not validated here |
+| `tc22_theme.py`: build and inspect themes | Tested | Portable Python; not validated here | Portable Python; not validated here |
+| `tc22_editor.py`: customize, preview, transfer | Tested on a TC22 | Tested on a TC22; the guided File Explorer fallback is also tested | Tested on a TC22 (Debian 12) |
+| `tc22_flash.py`: live firmware and theme transfer | Tested on a TC22 | Tested on a TC22 | Tested on a TC22 (Debian 12) |
+| `tc22_replay_image.py`: offline capture replay | Tested | Portable Python; not validated here | Portable Python; not validated here |
 
 The Windows File Explorer transfer was also verified on the same station, using a stock `.bin` and a custom `.gbn`. The TC22/HC24 firmware family is recognized by the theme tool, but hardware testing was on a **TC22 only**.
 
@@ -28,13 +28,13 @@ The Windows File Explorer transfer was also verified on the same station, using 
 | Still `USB ON` after a minute, with no counter | It didn't take the file. Unplug, reconnect, and send again. |
 | Any error message | The install failed. Reconnect and send stock firmware to recover. |
 
-Quit the app to stop the editor. It reopens the last firmware you chose. Without the app, `Geeboon Theme Editor.command` runs the same editor in your browser from Terminal (then Terminal needs Full Disk Access to send).
+Quit the app to stop the editor. It reopens the last firmware you chose. Without the app, `TC22 Theme Editor.command` runs the same editor in your browser from Terminal (then Terminal needs Full Disk Access to send).
 
 ## Quick start (Windows)
 
 1. Download **Unofficial TC22 Firmware Tool for Windows.zip**, right-click it, and choose **Extract All**. Open the extracted folder rather than running the app inside the zip.
 2. Open **Unofficial TC22 Firmware Tool.exe**. The download contains only the app plus a **Support** folder; the files inside Support are internal and do not need to be opened. Windows may show **Windows protected your PC** because the app is not yet code-signed; choose **More info → Run anyway** only if you downloaded it from this repository.
-3. The first launch creates a private Python environment inside Support and installs the editor packages, so it can take a minute. Keep the loading window open.
+3. The first launch creates a private Python environment under `%LOCALAPPDATA%\TC22 Firmware Tool\Python` and installs the editor packages, so it can take a minute. WebView2 data and preview cache also stay under that Local App Data folder rather than appearing beside the app. Keep the loading window open.
 4. Load a firmware zip, `.bin`, or `.gbn`, then customize, save, or send it exactly as described in the macOS steps above. **Send to station** keeps the app at normal user rights and asks for administrator permission only for the raw-device write.
 5. Close the app to stop its private editor server.
 
@@ -44,7 +44,7 @@ The Windows app, direct raw-sector transfer, native file picker and Save As flow
 
 **Linux:** run `./tc22-firmware-tool.sh --install` once to add **Unofficial TC22 Firmware Tool** to your applications menu, then open it from there. (Installed before the app had an icon? Run `--install` again.) The first run sets up Python in `.venv` (on Debian or Ubuntu this needs `sudo apt install python3-venv`); the editor then opens in your browser. Close its terminal window to quit.
 
-The Linux editor finds the station by its USB identity, unmounts it, and writes the same sectors in the same order as macOS, straight to the device (`O_DIRECT`). Your desktop asks for your password (polkit). Without `pkexec`, save the file and run `sudo python3 geeboon_flash.py --write file.gbn`. This was tested on a real station from Debian 12 (Xfce, in a UTM virtual machine with the station passed through over USB).
+The Linux editor finds the station by its USB identity, unmounts it, and writes the same sectors in the same order as macOS, straight to the device (`O_DIRECT`). Your desktop asks for your password (polkit). Without `pkexec`, save the file and run `sudo python3 tc22_flash.py --write file.gbn`. This was tested on a real station from Debian 12 (Xfce, in a UTM virtual machine with the station passed through over USB).
 
 On Windows, **Send to station** validates the exact Geeboon USB device, asks Windows for administrator permission, locks and dismounts the `GEEBOON-MSD` drive, and writes the same sectors in the same order as macOS and Linux straight to the disk. If you can't give administrator permission, or the send fails before writing, the result offers **Copy it by hand instead**: the editor stages `GEEBOON.GBN` locally and opens it and the station drive in File Explorer for you to drag across. That manual transfer is also tested on a TC22 and completed with `UPDATA SUCCESS!`.
 
@@ -88,11 +88,11 @@ Run these commands from the repository directory. For an image replacement on ma
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install Pillow
-.venv/bin/python geeboon_theme.py build \
+.venv/bin/python tc22_theme.py build \
   HC24_TC22_1.31RELEASE_MAINLANG.bin my-theme.gbn \
   --image background.png --work 00FFFF --sleep 80FF00 \
   --shutdown 00FF80 --info C8A2C8
-.venv/bin/python geeboon_theme.py inspect my-theme.gbn --extract preview.png
+.venv/bin/python tc22_theme.py inspect my-theme.gbn --extract preview.png
 ```
 
 On Windows, create the environment with `py -3 -m venv .venv` and use `.\.venv\Scripts\python.exe` in place of `.venv/bin/python`. The image must already be 320 × 240. Color options accept six-digit RGB hex; the station displays the closest RGB565 values. Omitted options preserve the source values. Colors-only editing and inspection without `--extract` can run without Pillow. An existing recognized `.gbn` can also be used as a theme base.
@@ -105,7 +105,7 @@ The [Quick start](#quick-start-macos) launcher runs the editor. To start it from
 
 ```sh
 .venv/bin/python -m pip install unicorn Pillow
-.venv/bin/python geeboon_editor.py [HC24_TC22_1.31RELEASE_MAINLANG.bin] [--no-browser]
+.venv/bin/python tc22_editor.py [HC24_TC22_1.31RELEASE_MAINLANG.bin] [--no-browser]
 ```
 
 It serves <http://127.0.0.1:8765/> and opens it. The editor previews the firmware's own rendering of the Work, Sleep, Shutdown, Scalding (1.28 and later), No tool, and Error screens, and updates as you edit:
@@ -120,7 +120,7 @@ This optional tool executes the **firmware's own display renderer** and packages
 
 ```sh
 .venv/bin/python -m pip install unicorn Pillow
-.venv/bin/python geeboon_preview.py \
+.venv/bin/python tc22_preview.py \
   HC24_TC22_1.31RELEASE_MAINLANG.bin preview.html \
   --compare my-theme.gbn --temperature 300 --target 320
 ```
@@ -133,26 +133,26 @@ Open `preview.html` in a browser. Omit `--compare` to show just one firmware or 
 2. Run the non-writing probe. The second command additionally reads the disk and checks its clean layout; it does not unmount or write.
 
    ```sh
-   python3 geeboon_flash.py
-   sudo python3 geeboon_flash.py --read-media
+   python3 tc22_flash.py
+   sudo python3 tc22_flash.py --read-media
    ```
 
 3. Use **one** of the following commands. If Python is not on `sudo`'s path, replace `python3` with the absolute path printed by `command -v python3`.
 
    ```sh
    # Upgrade from 1.28 to verified stock 1.31
-   sudo python3 geeboon_flash.py --write --installed-version 1.28 \
+   sudo python3 tc22_flash.py --write --installed-version 1.28 \
      HC24_TC22_1.31RELEASE_MAINLANG.bin
 
    # Reinstall verified stock 1.31 when already running 1.31
-   sudo python3 geeboon_flash.py --write --installed-version 1.31 \
+   sudo python3 tc22_flash.py --write --installed-version 1.31 \
      HC24_TC22_1.31RELEASE_MAINLANG.bin
 
    # Apply a theme (it carries its own base firmware; AppVER isn't needed)
-   sudo python3 geeboon_flash.py --write my-theme.gbn
+   sudo python3 tc22_flash.py --write my-theme.gbn
 
    # Explicitly downgrade from 1.31 to the verified stock 1.28 file
-   sudo python3 geeboon_flash.py --write --allow-downgrade \
+   sudo python3 tc22_flash.py --write --allow-downgrade \
      --installed-version 1.31 "TC24_TC22_1.28 20260509.bin"
    ```
 
@@ -166,7 +166,7 @@ The editor's **Send to station** writes the station's disk directly, replaying t
 
 To copy by hand instead (the hardware-proven path, needing no administrator rights):
 
-1. Open **Unofficial TC22 Firmware Tool.exe** and load the stock firmware zip, `.bin`, or an existing `.gbn`. Use `Geeboon Theme Editor.cmd` if you need the browser fallback.
+1. Open **Unofficial TC22 Firmware Tool.exe** and load the stock firmware zip, `.bin`, or an existing `.gbn`. The internal `Support\start-editor.cmd` bootstrap can start the browser fallback for development troubleshooting.
 2. Connect the station's front USB-C port and wait for `USB ON`.
 3. Use **Copy it by hand instead** when the editor offers it, or **Save file**. The editor's version validates the USB device, stages the generated `GEEBOON.GBN` locally, selects it in one File Explorer window, and opens the verified `GEEBOON-MSD` drive in another.
 4. Drag `GEEBOON.GBN` into the `GEEBOON-MSD` window. Do not reconnect or retry while the station is showing progress.
@@ -177,7 +177,7 @@ Start a fresh update session if the station drive already contains a `.bin` or `
 ## Troubleshooting and limits
 
 - **No `USB ON` or disk:** Try the station's front port and a known data-capable USB-A–to–USB-C cable. If update mode doesn't start, try with the station's mains switch off.
-- **`Operation not permitted` on `/dev/rdisk…`, even after entering your password:** macOS privacy protection. A program may open a removable disk directly only if the app it runs in has Full Disk Access: **Unofficial TC22 Firmware Tool**, or Terminal (or your terminal app) when you use the `.command` launcher or `geeboon_flash.py`. Turn it on in System Settings → Privacy & Security → Full Disk Access, quit and reopen that app, and try again.
+- **`Operation not permitted` on `/dev/rdisk…`, even after entering your password:** macOS privacy protection. A program may open a removable disk directly only if the app it runs in has Full Disk Access: **Unofficial TC22 Firmware Tool**, or Terminal (or your terminal app) when you use the `.command` launcher or `tc22_flash.py`. Turn it on in System Settings → Privacy & Security → Full Disk Access, quit and reopen that app, and try again.
 - **The Mac identifies the disk but refuses to write:** Read the error. The tool rejects unexpected devices, media geometry, dirty filesystem metadata, and unknown firmware hashes. Reconnect into a clean update session before a new attempt. Don't format the drive.
 - **A write fails or stops partway:** Check the station display. Leave it connected if it is showing progress. There is no automatic retry. If normal boot and USB update mode are available, the known Windows File Explorer stock transfer is an alternative. There is no tested recovery procedure here for a damaged bootloader.
 - **An ordinary Mac copy finishes but nothing happens:** This occurred in testing. The raw updater sends metadata and data in the order observed in successful Windows transfers. Do not copy or raw-write an `.img` to the station.
@@ -186,11 +186,11 @@ The USB media reports **256 × 2,048-byte sectors = 512 KiB** on both Windows an
 
 ## Offline replay (development)
 
-`geeboon_replay_image.py` is a separate tool for inspecting transfer layouts on disposable images. It starts from a synthetic clean 512 KiB image unless you supply a local readback with `--base-image`. It writes a new local `.img` and never opens a raw device. Its generated theme layout is an offline experiment; the live updater uses metadata from a successful Windows GBN transfer.
+`tc22_replay_image.py` is a separate tool for inspecting transfer layouts on disposable images. It starts from a synthetic clean 512 KiB image unless you supply a local readback with `--base-image`. It writes a new local `.img` and never opens a raw device. Its generated theme layout is an offline experiment; the live updater uses metadata from a successful Windows GBN transfer.
 
 ```sh
-python3 geeboon_replay_image.py HC24_TC22_1.31RELEASE_MAINLANG.bin stock-replay.img
-python3 geeboon_replay_image.py my-theme.gbn theme-replay.img --installed-version 1.31
+python3 tc22_replay_image.py HC24_TC22_1.31RELEASE_MAINLANG.bin stock-replay.img
+python3 tc22_replay_image.py my-theme.gbn theme-replay.img --installed-version 1.31
 ```
 
 Run `python3 -m unittest -v` for the offline tests. They require no firmware downloads, connected station, Pillow, or administrator authorization.

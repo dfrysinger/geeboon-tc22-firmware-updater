@@ -75,4 +75,4 @@ if [ ! -x .venv/bin/python ] || ! .venv/bin/python -c "import unicorn, PIL" 2>/d
 fi
 
 echo "Starting the editor. Leave this window open while you use it; close it to quit."
-exec .venv/bin/python -B geeboon_editor.py --port "$port"
+exec .venv/bin/python -B tc22_editor.py --port "$port"

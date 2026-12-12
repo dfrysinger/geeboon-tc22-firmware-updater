@@ -11,13 +11,13 @@ import shutil
 import subprocess
 import sys
 
-from geeboon_replay_image import IMAGE_SIZE, SECTOR
+from tc22_replay_image import IMAGE_SIZE, SECTOR
 
 USB_INSTANCE = r"USB\VID_0484&PID_5722\GEEBOON"
 TIMEOUT = 20
 STAGED_NAME = "GEEBOON.GBN"
 PARTIAL_NAME = ".GEEBOON.GBN.partial"
-STAGING_PREFIX = "geeboon-transfer-"
+STAGING_PREFIX = "tc22-transfer-"
 UPDATE_SUFFIXES = {".bin", ".gbn"}
 
 
@@ -806,7 +806,7 @@ def run_elevated(script, arguments, poll=0.1):
     kernel.GetExitCodeProcess.restype = wintypes.BOOL
     kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
 
-    with tempfile.TemporaryDirectory(prefix="geeboon-elevated-") as directory:
+    with tempfile.TemporaryDirectory(prefix="tc22-elevated-") as directory:
         log = Path(directory) / "flash.log"
         log.touch()
         info = Info(

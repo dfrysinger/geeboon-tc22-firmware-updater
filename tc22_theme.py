@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inspect and build TC22/HC24 theme packages locally."""
+"""Build and inspect TC22/HC24 theme packages locally."""
 
 import argparse
 import hashlib

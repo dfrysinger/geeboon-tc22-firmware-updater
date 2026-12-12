@@ -24,4 +24,4 @@ jobs:
       - run: python -m unittest -v
       - name: Station lookup runs on this system (no station attached)
         run: |
-          python -c "import geeboon_editor as e; s = e.station_status(); print(s); assert not s['connected'] and 'problem' not in s"
+          python -c "import tc22_editor as e; s = e.station_status(); print(s); assert not s['connected'] and 'problem' not in s"

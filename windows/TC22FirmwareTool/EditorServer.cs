@@ -153,7 +153,7 @@ internal sealed class EditorServer : IDisposable
         int port,
         string wrapperToken = "test-wrapper-token")
     {
-        var launcher = Path.Combine(projectDirectory, "Geeboon Theme Editor.cmd");
+        var launcher = Path.Combine(projectDirectory, "start-editor.cmd");
         if (!File.Exists(launcher))
         {
             throw new FileNotFoundException("Can't find the Windows editor launcher.", launcher);
