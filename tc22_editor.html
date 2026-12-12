@@ -242,6 +242,7 @@
                font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; cursor: inherit; }
   .num input:focus { cursor: text; }
   .num .u { flex: none; color: #6f7d8a; font-size: 12px; }
+  .num .k, .num .u { user-select: none; -webkit-user-select: none; }
   body.scrubbing, body.scrubbing * { cursor: ew-resize !important; }
   .num-pop { position: fixed; z-index: 30; padding: 10px 12px; border: 1px solid #2a3442; border-radius: 8px;
              background: #17212b; box-shadow: 0 8px 24px rgb(0 0 0 / 50%); }
@@ -1408,7 +1409,8 @@
       numPop.style.top = `${box.bottom + 6}px`;
     }
     root.addEventListener("pointerdown", event => {
-      if (event.button !== 0 || document.activeElement === input) return;  // typing: let the caret move
+      // While typing, a press in the text moves the caret; the label and units still scrub.
+      if (event.button !== 0 || (document.activeElement === input && event.target === input)) return;
       event.preventDefault();
       const startX = event.clientX, start = get();
       let scrubbing = false;
