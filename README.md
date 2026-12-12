@@ -18,7 +18,7 @@ The Windows File Explorer transfer was also verified on the same station, using 
 3. In System Settings → Privacy & Security → **Full Disk Access**, click **+**, choose **Unofficial TC22 Firmware Tool**, and turn it on. macOS only lets an app write straight to a USB disk with this permission, even after you enter your password. Updating the project with `git pull` keeps the permission; rebuilding the app or moving the folder needs it granted again.
 4. Open **Unofficial TC22 Firmware Tool**. The first launch sets up Python (a minute or two, with a progress bar), then shows **Drop the firmware here**.
 5. Drop the firmware zip as you downloaded it, the `.bin` inside it, or a `.gbn` theme. The editor checks it and opens the customizer, with a live preview drawn by that firmware's own renderer. Customizing is optional.
-6. Plug the station's front USB-C port into the Mac and wait for `USB ON`. **Send to station** lights up once exactly one station is ready. Click it; the button shows each step, and macOS asks for your password before writing. **Save file** writes the `.gbn` instead, for Windows or later.
+6. Plug the station's front USB-C port into the Mac and wait for `USB ON`. **Send to station** lights up once exactly one station is ready. Click it; the button shows each step, and macOS asks for your password before writing. **Save firmware** writes the `.gbn` instead, for Windows or later.
 7. Watch the station's screen; the Mac only delivers the file:
 
 | On the station | Meaning |
@@ -111,10 +111,12 @@ The [Quick start](#quick-start-macos) launcher runs the editor. To start it from
 It serves <http://127.0.0.1:8765/> and opens it. The editor previews the firmware's own rendering of the Work, Sleep, Shutdown, Scalding (1.28 and later), No tool, and Error screens, and updates as you edit:
 
 - **Text colors:** four labeled pickers. The theme's fifth "warning" slot is left at the base value, because no known firmware draws with it.
-- **Photo background:** **Fit** keeps the whole image and pads with black, **Fill** crops from the center without distortion, and **Stretch** resizes directly to 320 × 240. Transparent areas are composited onto black. Large images the browser can open are resized locally first; if the browser cannot open a large photo, try saving it as JPEG or PNG.
-- **Color background:** solid, linear gradient, or radial gradient. Gradients use color stops (click the bar to add one, drag to move, click to recolor or delete), an angle dial for linear, and a shape and center for radial. Gradients are dithered so the display's 16-bit color does not band.
+- **Photo background:** your own picture or the firmware's. **Fit** keeps the whole image and pads with black, **Fill** covers the screen and crops the edges, and **Stretch** resizes to exactly 320 × 240; or set the size, position, opacity and tiling yourself. Black shows around and through it. Large images the browser can open are resized locally first; if the browser cannot open a large photo, try saving it as JPEG or PNG.
+- **Color background:** solid, linear gradient, or radial gradient. Gradients use color stops (click the line to add one, drag to move, click to recolor or delete), an angle dial for linear, and a center for radial. The solid color is the gradient's left color. Gradients are dithered so the display's 16-bit color does not band.
+- **Pattern and overlay picture:** a grid, dots, diagonal or line pattern in any color, and a picture such as a logo, placed like the photo. Both are drawn into the background, under the firmware's text.
+- **Number fields:** drag sideways on a field to change it (Shift for faster), or click to type, with a slider underneath.
 
-Your firmware choice, settings, photo, and open tab are saved in the browser and restored on refresh; **Reset to defaults** clears the customization. **Save file** exports a `.gbn` using the previewed settings. **Send to station** builds the same `.gbn` and runs the validated live writer with the required authorization: the password dialog on macOS and Linux, the administrator permission prompt on Windows. On Windows the result can also offer a manual File Explorer copy instead. The editor checks for the station every two seconds without writing.
+Your firmware choice, settings, photo, and open tab are saved in the browser and restored on refresh; **Reset to defaults** clears the customization. **Save theme** writes a `.tc22theme` file holding the colors, background, pattern and pictures, to keep or share; it contains no firmware, so it works with any firmware version the editor loads. **Open theme…**, or dropping a `.tc22theme` file onto the editor, replaces the current theme with it. **Save firmware** exports a `.gbn` using the previewed settings. **Send to station** builds the same `.gbn` and runs the validated live writer with the required authorization: the password dialog on macOS and Linux, the administrator permission prompt on Windows. On Windows the result can also offer a manual File Explorer copy instead. The editor checks for the station every two seconds without writing.
 
 This optional tool executes the **firmware's own display renderer** and packages its output in a standalone HTML file. The browser controls switch between Work, Sleep, Shutdown, Scalding (1.28 and later), No tool, and Error (the over-current fault screen). No iron, USB access, or web server is needed.
 
@@ -168,7 +170,7 @@ To copy by hand instead (the hardware-proven path, needing no administrator righ
 
 1. Open **Unofficial TC22 Firmware Tool.exe** and load the stock firmware zip, `.bin`, or an existing `.gbn`. The internal `Support\start-editor.cmd` bootstrap can start the browser fallback for development troubleshooting.
 2. Connect the station's front USB-C port and wait for `USB ON`.
-3. Use **Copy it by hand instead** when the editor offers it, or **Save file**. The editor's version validates the USB device, stages the generated `GEEBOON.GBN` locally, selects it in one File Explorer window, and opens the verified `GEEBOON-MSD` drive in another.
+3. Use **Copy it by hand instead** when the editor offers it, or **Save firmware**. The editor's version validates the USB device, stages the generated `GEEBOON.GBN` locally, selects it in one File Explorer window, and opens the verified `GEEBOON-MSD` drive in another.
 4. Drag `GEEBOON.GBN` into the `GEEBOON-MSD` window. Do not reconnect or retry while the station is showing progress.
 5. Wait for `UPDATA SUCCESS! Please unplug USB`, unplug it, and verify the theme and **About → AppVER** after reboot.
 

@@ -270,6 +270,8 @@
   .actions { flex-wrap: wrap; gap: 10px 14px; }
   .actions .station { flex: 1; min-width: 200px; }
   .actions.sending .quiet, .actions.sending #download { display: none; }  /* nothing else to do mid-send */
+  #open-theme, #save-theme { color: #bfccd7; }
+  #open-theme:hover, #save-theme:hover { color: #eef3f8; }
   #reset { margin-left: auto; color: #f08c8c; }
   #reset:hover { color: #ffb4b4; }
   .station { margin: 0; color: #bfccd7; display: flex; gap: 8px; align-items: baseline; }
@@ -470,7 +472,10 @@
   <p id="station" class="station" role="status"></p>
   <button id="station-help" type="button" class="quiet">I did, it's not working.</button>
   <button id="reset" type="button" class="quiet" title="Forget your saved changes and start from the stock theme">Reset to defaults</button>
-  <button id="download" type="button" class="secondary" disabled>Save file</button>
+  <button id="open-theme" type="button" class="quiet" title="Load a .tc22theme file someone shared, or one you saved">Open theme…</button>
+  <button id="save-theme" type="button" class="quiet" title="Save colors, background, pattern and pictures as one file to keep or share. Works with any firmware version.">Save theme</button>
+  <input id="theme-file" type="file" accept=".tc22theme" hidden>
+  <button id="download" type="button" class="secondary" disabled title="Save the firmware with this theme, to send to the station later">Save firmware</button>
   <button id="send" type="button" class="primary" disabled>Send to station</button>
 </footer>
 </div>
@@ -1720,9 +1725,9 @@
   const inRange = (value, low, high) => typeof value === "number" && Number.isFinite(value) && value >= low && value <= high;
   history.scrollRestoration = "manual";
 
-  function saveState() {
-    if (!restored) return;
-    const state = {
+  // The theme itself: what a .tc22theme file holds (besides the pictures).
+  function themeSettings() {
+    return {
       colors: colors(),
       background: kind === "photo" ? "photo" : "color",
       fill: kind === "photo" ? undefined : kind,
@@ -1733,13 +1738,82 @@
       center,
       pattern: {on: pattern.on, kind: pattern.kind, opacity: pattern.opacity, size: pattern.size, color: patternColor.value},
       overlay: {on: overlay.on, ...placed(overlay), lock: overlay.lock, preset: overlay.preset},
+    };
+  }
+  // Where the user was: kept across refreshes, but not part of a theme.
+  function viewSettings() {
+    return {
       tab: currentState,
       selectedStop: stops.indexOf(selectedStop),
       pickerOpen: !byId("stop-pop").hidden && popStop === selectedStop,
       panelScroll: Math.round(document.querySelector("aside").scrollTop),
       scrollY: Math.round(window.scrollY),
     };
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {}
+  }
+  function saveState() {
+    if (!restored) return;
+    try { localStorage.setItem(STORE_KEY, JSON.stringify({...themeSettings(), ...viewSettings()})); } catch {}
+  }
+
+  // ---- Theme files ----
+  // A .tc22theme file is JSON: the settings above plus the pictures, base64. It holds no
+  // firmware, so it works with any firmware version the editor can load.
+  const THEME_FORMAT = "tc22-theme";
+  const THEME_LIMITS = {photo: 12 * 1024 * 1024, overlay: 3 * 1024 * 1024};  // base64 characters
+  byId("save-theme").addEventListener("click", () => {
+    const theme = {
+      format: THEME_FORMAT,
+      version: 1,
+      ...themeSettings(),
+      pictures: {
+        photo: image ? {data: image, name: imageName, type: imageType} : null,
+        overlay: overlay.image ? {data: overlay.image, name: overlay.imageName} : null,
+      },
+    };
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(theme)], {type: "application/octet-stream"}));
+    link.download = "My TC22 theme.tc22theme";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  });
+  byId("open-theme").addEventListener("click", () => byId("theme-file").click());
+  byId("theme-file").addEventListener("change", () => {
+    const file = byId("theme-file").files[0];
+    byId("theme-file").value = "";
+    if (file) openTheme(file);
+  });
+  const isTheme = name => /\.tc22theme$/i.test(name);
+  const picture = (value, limit) => value && typeof value === "object" && typeof value.data === "string"
+    && value.data.length <= limit && /^[A-Za-z0-9+/]+=*$/.test(value.data);
+
+  // Opening a theme replaces the current one: it is stored where the editor keeps its own
+  // settings and the page reloads, so it goes through the same checks as a saved session.
+  async function openTheme(file) {
+    let theme;
+    try {
+      if (file.size > 20 * 1024 * 1024) throw new Error();
+      theme = JSON.parse(await file.text());
+      if (!theme || theme.format !== THEME_FORMAT || theme.version !== 1) throw new Error();
+    } catch {
+      status(`"${file.name}" isn't a TC22 theme file this editor can open.`);
+      return;
+    }
+    const {format, version, pictures, ...settings} = theme;
+    const photoFile = picture(pictures?.photo, THEME_LIMITS.photo) ? pictures.photo : null;
+    const overlayFile = picture(pictures?.overlay, THEME_LIMITS.overlay) ? pictures.overlay : null;
+    try {
+      await imageStore("readwrite", store => {
+        if (photoFile) store.put({data: photoFile.data, name: String(photoFile.name || ""), type: String(photoFile.type || "")}, "image");
+        else store.delete("image");
+        return overlayFile ? store.put({data: overlayFile.data, name: String(overlayFile.name || "")}, "overlay") : store.delete("overlay");
+      });
+      restored = false;  // stop pagehide from saving the current theme back over it
+      localStorage.setItem(STORE_KEY, JSON.stringify({...settings, ...viewSettings()}));
+    } catch {
+      status("The editor couldn't store that theme. Is the browser's storage full?");
+      return;
+    }
+    location.reload();
   }
   addEventListener("pagehide", saveState);
   let scrollTimer;
@@ -1930,7 +2004,8 @@
     dropTargets.forEach(id => byId(id).classList.remove("over"));
     const file = event.dataTransfer.files[0];
     if (!file || !byId("loading").hidden) return;
-    if (!byId("drop-view").hidden) chooseFirmware(file);
+    if (isTheme(file.name)) openTheme(file);
+    else if (!byId("drop-view").hidden) chooseFirmware(file);
     else if (isFirmware(file.name)) { showDrop(true); chooseFirmware(file); }
     else if (/^image\//.test(file.type) && onOverlayCard(event)) useOverlay(file);
     else if (/^image\//.test(file.type)) { selectKind("photo"); usePhoto(file); }
