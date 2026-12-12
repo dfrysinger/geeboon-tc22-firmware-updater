@@ -73,13 +73,13 @@
   select:focus-visible, .hex:focus-visible { outline: 2px solid #9de8fa; outline-offset: 1px; }
 
   /* The loaded firmware: one line; dropping another file anywhere swaps it. */
-  .firmware-bar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 7px 8px 7px 14px;
+  .firmware-bar { flex: 0 1 auto; min-width: 0; margin-left: auto; display: flex; align-items: center; gap: 12px; padding: 5px 6px 5px 12px;
                   border: 1px dashed #3a4654; border-radius: 10px; background: #11161c; transition: border-color 120ms, background 120ms; }
   .firmware-bar.over { border-color: #9de8fa; background: #17212b; }
   .firmware-bar svg { flex: none; }
   .firmware-bar strong { white-space: nowrap; }
   .firmware-bar .file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #93a1ae; }
-  .firmware-bar button { margin-left: auto; }
+  .firmware-bar button { margin-left: 6px; padding: 4px 10px; }
 
   /* The station render frames the live screen; its knob steps through the screens. */
   .stage { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
@@ -197,8 +197,9 @@
   .lib-card.arming .lib-del:hover { background: rgb(190 45 33 / 95%); }
   .library-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .library-head h2 { margin: 0; }
-  #add-theme { padding: 2px 6px; margin-right: -6px; font-size: 12px; color: #9de8fa; }
-  #add-theme:hover { color: #c9f4ff; }
+  .lib-actions { display: flex; gap: 2px; margin-right: -6px; }
+  .lib-actions .quiet { padding: 2px 6px; font-size: 12px; color: #9de8fa; }
+  .lib-actions .quiet:hover { color: #c9f4ff; }
   /* Text colors: four swatches across, name and hex under each; the longer description is the tooltip. */
   #colors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
   #colors div.color { display: flex; flex-direction: column; gap: 6px; margin: 0; }
@@ -303,9 +304,7 @@
   .actions { flex-wrap: wrap; gap: 10px 14px; }
   .actions .station { flex: 1; min-width: 200px; }
   .actions.sending .quiet, .actions.sending #download { display: none; }  /* nothing else to do mid-send */
-  #open-theme, #save-theme { color: #bfccd7; }
-  #open-theme:hover, #save-theme:hover { color: #eef3f8; }
-  #open-theme { margin-left: auto; }
+  #save-theme { margin-left: auto; }
   .station { margin: 0; color: #bfccd7; display: flex; gap: 8px; align-items: baseline; }
   .station:empty { display: none; }
   .station::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #6b7785; transform: translateY(-1px); }
@@ -418,7 +417,11 @@
     <section>
       <div class="library-head">
         <h2 id="library-heading">Themes</h2>
-        <button id="add-theme" type="button" class="quiet" title="Add the current theme to your library">+ Add theme</button>
+        <span class="lib-actions">
+          <button id="add-theme" type="button" class="quiet" title="Keep the current theme in your library">+ Add</button>
+          <button id="open-theme" type="button" class="quiet" title="Import a .tc22theme file someone shared with you. It's added to your library and used.">Import</button>
+          <input id="theme-file" type="file" accept=".tc22theme" hidden>
+        </span>
       </div>
       <div class="library" id="library" role="list" aria-labelledby="library-heading"></div>
     </section>
@@ -511,9 +514,7 @@
 <footer id="actions" class="actions" hidden>
   <p id="station" class="station" role="status"></p>
   <button id="station-help" type="button" class="quiet">I did, it's not working.</button>
-  <button id="open-theme" type="button" class="quiet" title="Load a .tc22theme file someone shared, or one you saved">Open theme…</button>
-  <button id="save-theme" type="button" class="quiet" title="Save colors, background, pattern and pictures as one file to keep or share. Works with any firmware version.">Save theme file</button>
-  <input id="theme-file" type="file" accept=".tc22theme" hidden>
+  <button id="save-theme" type="button" class="secondary" title="Save the current theme as a .tc22theme file to share or keep. It works with any firmware version.">Save theme file</button>
   <button id="download" type="button" class="secondary" disabled title="Save the firmware with this theme, to send to the station later">Save firmware</button>
   <button id="send" type="button" class="primary" disabled>Send to station</button>
 </footer>
