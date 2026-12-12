@@ -79,8 +79,7 @@
   .firmware-bar svg { flex: none; }
   .firmware-bar strong { white-space: nowrap; }
   .firmware-bar .file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #93a1ae; }
-  .firmware-bar .hint { margin-left: auto; white-space: nowrap; color: #6f7d8b; }
-  @media (max-width: 720px) { .firmware-bar .hint { display: none; } .firmware-bar button { margin-left: auto; } }
+  .firmware-bar button { margin-left: auto; }
 
   /* The station render frames the live screen; its knob steps through the screens. */
   .stage { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
@@ -95,7 +94,6 @@
   .knob { position: absolute; left: 73.5%; top: 36%; width: 17%; height: 30.5%; border-radius: 50%; border: 0; padding: 0;
           background: none; cursor: pointer; }
   .knob:focus-visible { outline: 2px solid #9de8fa; outline-offset: 4px; }
-  .stage .hint { margin: 0; font-size: 12px; color: #6f7d8b; }
   #message { margin: 0; color: #ffadad; text-align: center; }
   #message:empty { display: none; }
   /* A screen: the background, the pattern, then the firmware's text and icons, drawn on black so
@@ -197,10 +195,10 @@
   .lib-card.arming .lib-del { top: 0; right: 0; width: 96px; height: 72px; border-radius: 8px;
                               background: rgb(160 38 28 / 88%); font-size: 13px; font-weight: 600; }
   .lib-card.arming .lib-del:hover { background: rgb(190 45 33 / 95%); }
-  .lib-add .lib-apply { display: grid; place-items: center; align-content: center; gap: 2px; border-style: dashed;
-                        background: none; color: #93a1ae; font-size: 12px; }
-  .lib-add .lib-apply:hover { color: #eef3f8; }
-  .lib-add .lib-apply b { font-size: 22px; font-weight: 300; line-height: 1; }
+  .library-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .library-head h2 { margin: 0; }
+  #add-theme { padding: 2px 6px; margin-right: -6px; font-size: 12px; color: #9de8fa; }
+  #add-theme:hover { color: #c9f4ff; }
   /* Text colors: four swatches across, name and hex under each; the longer description is the tooltip. */
   #colors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
   #colors div.color { display: flex; flex-direction: column; gap: 6px; margin: 0; }
@@ -382,7 +380,6 @@
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#93a1ae" stroke-width="1.8" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
     <strong>Firmware <span id="firmware-version"></span></strong>
     <span id="firmware-name" class="file"></span>
-    <span class="hint">or drop another firmware here</span>
     <button id="change-firmware" type="button" class="secondary">Change…</button>
   </div>
 </header>
@@ -413,14 +410,16 @@
         <img src="/station-cord.webp" alt="" id="station-cord" class="cord" hidden>
         <button class="knob" id="knob" type="button" aria-label="Show the next screen"></button>
       </div>
-      <p class="hint">Click the knob or a screen below to see each one</p>
       <p id="message" role="alert"></p>
     </section>
     <div class="dock" id="states" role="tablist" aria-label="Station screens"></div>
   </div>
   <aside>
     <section>
-      <h2 id="library-heading">Themes</h2>
+      <div class="library-head">
+        <h2 id="library-heading">Themes</h2>
+        <button id="add-theme" type="button" class="quiet" title="Add the current theme to your library">+ Add theme</button>
+      </div>
       <div class="library" id="library" role="list" aria-labelledby="library-heading"></div>
     </section>
     <section>
@@ -539,10 +538,10 @@
   <h2 id="keep-title">Save your changes?</h2>
   <p id="keep-text"></p>
   <form method="dialog" class="dialog-actions">
-    <button value="discard" class="quiet">Don't save</button>
+    <button value="cancel" class="quiet">Cancel</button>
     <span class="spacer"></span>
-    <button value="cancel" class="secondary">Cancel</button>
-    <button value="new" class="secondary" id="keep-new">Save as new</button>
+    <button value="new" class="quiet" id="keep-new">Save as new</button>
+    <button value="discard" class="secondary" id="keep-discard">Don't save</button>
     <button value="update" class="primary" id="keep-update"></button>
   </form>
 </dialog>
@@ -1940,7 +1939,8 @@
       : `Your current theme isn't in your library. Save it before switching to “${next.name}”?`;
     byId("keep-update").hidden = !update;
     byId("keep-update").textContent = update ? `Update “${update.name}”` : "";
-    byId("keep-new").className = update ? "secondary" : "primary";
+    byId("keep-new").className = update ? "quiet" : "primary";
+    byId("keep-new").style.order = update ? "" : "1";
     dialog.returnValue = "";
     dialog.showModal();
     (update ? byId("keep-update") : byId("keep-new")).focus();
@@ -2038,25 +2038,22 @@
     button.textContent = "✕";
     armedCard = null;
   }
+  byId("add-theme").addEventListener("click", async () => {
+    if (!defaultTheme) return;
+    const entry = newEntry(nextThemeName(), themeSettings(), currentPictures());
+    await addToLibrary(entry);
+    activeTheme = {id: entry.id, snapshot: themeSnapshot()};
+    markActive();
+    byId("library").scrollLeft = 0;
+    rename(byId("library").querySelector(`[data-id="${entry.id}"]`), entry);
+  });
+
   let renaming = false;
   function drawLibrary() {
     if (renaming) return;  // redrawn when the name is done
     const row = byId("library");
     const scroll = row.scrollLeft;
     row.replaceChildren();
-    const add = document.createElement("div");
-    add.className = "lib-card lib-add";
-    add.setAttribute("role", "listitem");
-    add.innerHTML = `<button type="button" class="lib-apply" title="Add the current theme to your library"><b>+</b>Add current</button>`;
-    add.firstChild.addEventListener("click", async () => {
-      const entry = newEntry(nextThemeName(), themeSettings(), currentPictures());
-      await addToLibrary(entry);
-      activeTheme = {id: entry.id, snapshot: themeSnapshot()};
-      markActive();
-      byId("library").scrollLeft = 0;
-      rename(byId("library").querySelector(`[data-id="${entry.id}"]`), entry);
-    });
-    row.append(add);
     for (const item of library.items) {
       const card = document.createElement("div");
       card.className = "lib-card";
