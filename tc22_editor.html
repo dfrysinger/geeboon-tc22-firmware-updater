@@ -105,7 +105,7 @@
   /* A screen: the background, the pattern, then the firmware's text and icons, drawn on black so
      "screen" blending drops the black. The big screen puts the firmware's own frame on top once it's drawn. */
   .screen { position: relative; overflow: hidden; background: #000; }
-  .screen > .bg, .screen > .pattern, .screen > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .screen > .bg, .screen > .pattern, .screen > .overlay, .screen > img { position: absolute; inset: 0; width: 100%; height: 100%; }
   .screen > .pattern { image-rendering: pixelated; }
   .screen > .text { mix-blend-mode: screen; image-rendering: pixelated; }
   .screen > .frame { image-rendering: pixelated; }
@@ -219,7 +219,7 @@
   .toggle[aria-checked="true"] { background: #2fb7d6; }
   .toggle[aria-checked="true"]::after { transform: translateX(16px); }
   .toggle:focus-visible { outline: 2px solid #9de8fa; outline-offset: 2px; }
-  .patterns { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+  .patterns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
   .patterns button { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; background: none; border: 0;
                      color: #93a1ae; font-size: 11px; cursor: pointer; }
   .patterns .swatch { aspect-ratio: 4 / 3; border-radius: 6px; box-shadow: 0 0 0 1px #2c3744; background-color: #1a3a63;
@@ -228,7 +228,15 @@
   .patterns [aria-pressed="true"] .swatch { box-shadow: 0 0 0 2px #9de8fa; }
   .patterns button:focus-visible { outline: none; }
   .patterns button:focus-visible .swatch { box-shadow: 0 0 0 2px #9de8fa, 0 0 0 4px #141a21, 0 0 0 6px #eef3f8; }
-  .sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .sliders { display: grid; grid-template-columns: auto 1fr 1fr; align-items: center; gap: 16px; }
+  .sliders div.color { display: block; margin: 0; }
+  /* Overlay picture: a card for the picture, then where it sits (snaps to the middle) and how big. */
+  .photo-card .thumb.checker { background: repeating-conic-gradient(#2a3442 0 25%, #1b2530 0 50%) 0 0 / 12px 12px; }
+  .overlay-controls { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 16px; align-items: center; margin-top: 12px; }
+  .picker.small { width: 160px; height: 120px; }
+  .picker .art { position: absolute; inset: 0; }
+  .overlay-sliders { display: grid; gap: 12px; }
+  .switch-row { display: flex; align-items: center; justify-content: space-between; color: #93a1ae; }
   .range { display: flex; align-items: center; gap: 8px; min-width: 0; color: #93a1ae; }
   .range input { flex: 1; min-width: 0; accent-color: #9de8fa; }
   .range output { min-width: 34px; text-align: right; color: #bfccd7; white-space: nowrap; }
@@ -333,7 +341,7 @@
     <section class="stage" id="stage" aria-label="Preview">
       <div class="station-art" id="station-art">
         <div class="screen loading" id="screen" role="tabpanel">
-          <div class="bg"></div><div class="pattern"></div><img class="text" alt="">
+          <div class="bg"></div><div class="pattern"></div><div class="overlay"></div><img class="text" alt="">
           <img id="preview" class="frame" alt="Emulated TC22 display" width="320" height="240" hidden>
           <div class="busy" aria-hidden="true"><div class="spinner"></div></div>
         </div>
@@ -408,15 +416,39 @@
     </section>
     <section>
       <div class="pattern-head">
-        <h2 id="pattern-heading">Pattern overlay</h2>
+        <h2 id="pattern-heading">Pattern</h2>
         <button class="toggle" type="button" role="switch" aria-checked="false" aria-labelledby="pattern-heading" id="pattern-on"></button>
       </div>
       <div id="pattern-options" hidden>
         <div class="patterns" id="patterns" role="group" aria-label="Pattern"></div>
-        <input id="pattern-file" type="file" accept="image/*" hidden>
         <div class="sliders">
+          <div class="color"><button id="pattern-color" type="button" class="color-field" aria-label="Pattern color" aria-haspopup="dialog" aria-expanded="false"><span></span></button></div>
           <label class="range">Opacity <input type="range" id="opacity" min="0" max="100" value="25"><output id="opacity-out" for="opacity">25%</output></label>
           <label class="range">Size <input type="range" id="pattern-size" min="8" max="64" value="16"><output id="size-out" for="pattern-size">16 px</output></label>
+        </div>
+      </div>
+    </section>
+    <section>
+      <div class="pattern-head">
+        <h2 id="overlay-heading">Overlay picture</h2>
+        <button class="toggle" type="button" role="switch" aria-checked="false" aria-labelledby="overlay-heading" id="overlay-on"></button>
+      </div>
+      <div id="overlay-options" hidden>
+        <label class="photo-card" id="overlay-card" style="margin-top: 12px">
+          <span class="thumb checker" id="overlay-thumb"></span>
+          <span class="text"><strong id="overlay-name">Choose a picture</strong>
+            <small>A logo or picture, drawn under the text. Click to choose, or drop one here.</small></span>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#93a1ae" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+          <input id="overlay-file" type="file" accept="image/*">
+        </label>
+        <div class="overlay-controls" id="overlay-controls" hidden>
+          <button class="picker small" type="button" id="placer"></button>
+          <div class="overlay-sliders">
+            <label class="range">Opacity <input type="range" id="overlay-opacity" min="0" max="100" value="100"><output id="overlay-opacity-out" for="overlay-opacity">100%</output></label>
+            <label class="range">Size <input type="range" id="overlay-size" min="8" max="320" value="96"><output id="overlay-size-out" for="overlay-size">96 px</output></label>
+            <div class="switch-row"><span id="repeat-label">Repeat</span>
+              <button class="toggle" type="button" role="switch" aria-checked="false" aria-labelledby="repeat-label" id="overlay-repeat"></button></div>
+          </div>
         </div>
       </div>
     </section>
@@ -474,7 +506,8 @@
   let firmwareVersion = "";
   let kind = "photo";  // background: photo, solid, linear or radial
   let center = [50, 50], angle = 180;
-  const pattern = {on: false, kind: "grid", opacity: 25, size: 16, image: null, imageName: ""};
+  const pattern = {on: false, kind: "grid", opacity: 25, size: 16};
+  const overlay = {on: false, image: null, imageName: "", opacity: 100, size: 96, x: 50, y: 50, repeat: false};
   const preview = byId("preview");
   const download = byId("download");
   const upload = byId("upload");
@@ -513,10 +546,13 @@
   }
 
   function patternSettings() {
-    if (!pattern.on || (pattern.kind === "image" && !pattern.image)) return null;
-    const settings = {kind: pattern.kind, opacity: pattern.opacity, size: pattern.size};
-    if (pattern.kind === "image") settings.image = pattern.image;
-    return settings;
+    if (!pattern.on) return null;
+    return {kind: pattern.kind, opacity: pattern.opacity, size: pattern.size, color: patternColor.value};
+  }
+  function overlaySettings() {
+    if (!overlay.on || !overlay.image) return null;
+    const {image, opacity, size, x, y, repeat} = overlay;
+    return {image, opacity, size, x, y, repeat};
   }
 
   function settings() {
@@ -527,6 +563,7 @@
       backgroundFill: photo ? null : backgroundFill(),
       mode: byId("mode").value,
       pattern: patternSettings(),
+      overlay: overlaySettings(),
       state: stateIds[currentState],
     };
   }
@@ -550,7 +587,7 @@
   const layers = [];  // per screen: {key, url} of its text on black
   let frame = {revision: -1, state: -1, url: null};
   let checked = {revision: -1, ok: false};  // whether the server accepted the current settings
-  let photoURL = null, stockURL = null, patternImage = null;
+  let photoURL = null, stockURL = null, overlayImage = null;
   let working = false, pumpTimer;
 
   const stopsCss = () => sortedStops().map(s => `${s.color} ${s.position}%`).join(", ");
@@ -571,11 +608,8 @@
 
   // One tile of a pattern, in screen pixels. Same definitions as pattern_alpha() in tc22_editor.py.
   const tiles = new Map();
-  function patternTile(name, size) {
-    if (name === "image") {
-      return patternImage && {url: patternImage.url, width: size * 4, height: size * 4 * patternImage.ratio};
-    }
-    const key = `${name}:${size}`;
+  function patternTile(name, size, color) {
+    const key = `${name}:${size}:${color}`;
     if (tiles.has(key)) return tiles.get(key);
     let width = size, height = size, alpha;
     if (name === "grid") alpha = (x, y) => x === 0 || y === 0;
@@ -588,7 +622,7 @@
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const i = (y * width + x) * 4;
-        pixels.data.fill(255, i, i + 3);
+        pixels.data.set(hexToRgb(color), i);
         pixels.data[i + 3] = Math.round(255 * Number(alpha(x, y)));
       }
     }
@@ -598,17 +632,35 @@
     return tile;
   }
 
+  // The overlay picture at this scale, placed as the server places it (picture_overlay in tc22_editor.py).
+  function overlayCss(scale) {
+    if (!overlay.on || !overlayImage) return null;
+    const width = overlay.size, height = Math.max(1, Math.round(width * overlayImage.ratio));
+    const left = Math.round(320 * overlay.x / 100 - width / 2), top = Math.round(240 * overlay.y / 100 - height / 2);
+    return {
+      backgroundImage: `url("${overlayImage.url}")`,
+      backgroundSize: `${width * scale}px ${height * scale}px`,
+      backgroundPosition: `${left * scale}px ${top * scale}px`,
+      backgroundRepeat: overlay.repeat ? "repeat" : "no-repeat",
+      opacity: overlay.opacity / 100,
+    };
+  }
+
   function paintScreen(screen, index) {
-    const [bg, overlay, text] = screen.children;
+    const bg = screen.querySelector(".bg"), pat = screen.querySelector(".pattern");
+    const over = screen.querySelector(".overlay"), text = screen.querySelector("img.text");
+    const scale = screen.clientWidth / 320;
     bg.style.background = backgroundCss();
-    const tile = pattern.on && patternTile(pattern.kind, pattern.size);
-    overlay.hidden = !tile;
+    const tile = pattern.on && patternTile(pattern.kind, pattern.size, patternColor.value);
+    pat.hidden = !tile;
     if (tile) {
-      const scale = screen.clientWidth / 320;
-      overlay.style.backgroundImage = `url("${tile.url}")`;
-      overlay.style.backgroundSize = `${tile.width * scale}px ${tile.height * scale}px`;
-      overlay.style.opacity = pattern.opacity / 100;
+      pat.style.backgroundImage = `url("${tile.url}")`;
+      pat.style.backgroundSize = `${tile.width * scale}px ${tile.height * scale}px`;
+      pat.style.opacity = pattern.opacity / 100;
     }
+    const picture = overlayCss(scale);
+    over.hidden = !picture;
+    if (picture) Object.assign(over.style, picture);
     const layer = layers[index];
     text.hidden = !layer?.url;
     if (layer?.url && text.getAttribute("src") !== layer.url) text.src = layer.url;
@@ -627,6 +679,8 @@
     }
     screen.classList.toggle("loading", !current && !layers[currentState]?.url);
     byId("photo-thumb").style.background = photoCss();
+    drawPatternSwatches();
+    drawPlacer();
     byId("states").querySelectorAll(".screen").forEach((thumb, index) => paintScreen(thumb, index));
   }
 
@@ -635,7 +689,14 @@
   }
 
   // Any change to the theme: show it now, then have the firmware draw it once things settle.
+  // Solid and the gradients share one base color: the solid color is the gradient's left color.
+  function syncBase() {
+    if (kind === "solid") sortedStops()[0].color = solid.value;
+    else if (kind === "linear" || kind === "radial") solid.value = sortedStops()[0].color;
+  }
+
   function update() {
+    syncBase();
     revision++;
     saveState();
     syncButtons();
@@ -685,7 +746,7 @@
   async function renderLayer(index, key) {
     const old = layers[index]?.url;
     const edits = {colors: JSON.parse(key), image: null, backgroundFill: {kind: "solid", color: "#000000"},
-                   mode: "fit", pattern: null, state: stateIds[index]};
+                   mode: "fit", pattern: null, overlay: null, state: stateIds[index]};
     try {
       layers[index] = {key, url: URL.createObjectURL(await send("/preview", edits))};
     } catch {
@@ -714,7 +775,7 @@
       const tab = Object.assign(document.createElement("button"), {type: "button"});
       tab.setAttribute("role", "tab");
       tab.setAttribute("aria-controls", "screen");
-      tab.innerHTML = `<div class="screen"><div class="bg"></div><div class="pattern"></div><img class="text" alt=""></div><span></span>`;
+      tab.innerHTML = `<div class="screen"><div class="bg"></div><div class="pattern"></div><div class="overlay"></div><img class="text" alt=""></div><span></span>`;
       tab.querySelector("span").textContent = name;
       tab.addEventListener("click", () => selectState(index));
       tab.addEventListener("keydown", event => {
@@ -834,6 +895,7 @@
   // ---- Background kind ----
   const KINDS = ["photo", "solid", "linear", "radial"];
   function showKind() {
+    syncBase();
     byId("bg-kinds").querySelectorAll("button").forEach(tab => {
       const selected = tab.dataset.kind === kind;
       tab.setAttribute("aria-selected", String(selected));
@@ -1204,7 +1266,7 @@
   }
   picker.addEventListener("pointerdown", event => {
     event.preventDefault();
-    picker.focus();
+    picker.focus({preventScroll: true});
     picker.setPointerCapture(event.pointerId);
     pickAt(event);
     const end = () => {
@@ -1244,29 +1306,28 @@
     update();
   });
 
-  // ---- Pattern overlay ----
-  const PATTERNS = [["grid", "Grid"], ["dots", "Dots"], ["diagonal", "Diagonal"], ["lines", "Lines"], ["image", "Your image"]];
+  // ---- Pattern ----
+  const patternColor = colorField(byId("pattern-color"), "#ffffff");
+  const PATTERNS = [["grid", "Grid"], ["dots", "Dots"], ["diagonal", "Diagonal"], ["lines", "Lines"]];
   PATTERNS.forEach(([name, label]) => {
     const button = Object.assign(document.createElement("button"), {type: "button"});
     button.dataset.kind = name;
     button.innerHTML = `<span class="swatch"></span><span></span>`;
     button.lastChild.textContent = label;
-    const swatch = button.firstChild;
-    if (name === "image") swatch.textContent = "+";
-    else {
-      const tile = patternTile(name, 12);
-      swatch.style.backgroundImage = `url("${tile.url}")`;
-      swatch.style.backgroundSize = `${tile.width}px ${tile.height}px`;
-    }
-    // "Your image" asks for a picture the first time, and again when it's already chosen.
     button.addEventListener("click", () => {
-      if (name === "image" && (!pattern.image || pattern.kind === "image")) { byId("pattern-file").click(); return; }
       pattern.kind = name;
       showPattern();
       update();
     });
     byId("patterns").append(button);
   });
+  function drawPatternSwatches() {
+    byId("patterns").querySelectorAll("button").forEach(button => {
+      const tile = patternTile(button.dataset.kind, 12, patternColor.value);
+      button.firstChild.style.backgroundImage = `url("${tile.url}")`;
+      button.firstChild.style.backgroundSize = `${tile.width}px ${tile.height}px`;
+    });
+  }
 
   function showPattern() {
     byId("pattern-on").setAttribute("aria-checked", String(pattern.on));
@@ -1278,56 +1339,8 @@
     byId("patterns").querySelectorAll("button").forEach(button => {
       button.setAttribute("aria-pressed", String(button.dataset.kind === pattern.kind));
     });
-    const own = byId("patterns").querySelector('[data-kind="image"]');
-    own.firstChild.textContent = patternImage ? "" : "+";
-    own.firstChild.style.background = patternImage ? `#1a3a63 url("${patternImage.url}") center / cover` : "";
-    own.title = pattern.imageName ? `${pattern.imageName} — click to choose another` : "Choose a picture to repeat";
+    drawPatternSwatches();
   }
-
-  // The picture is shrunk here: one tile is at most 256 screen pixels wide.
-  async function preparePattern(file) {
-    const bitmap = await createImageBitmap(file).catch(() => {
-      throw new Error("The browser couldn't open that picture. Try a PNG or JPEG.");
-    });
-    try {
-      const scale = Math.min(1, 256 / bitmap.width, 1024 / bitmap.height);
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      const context = canvas.getContext("2d");
-      context.imageSmoothingQuality = "high";
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL("image/png").split(",", 2)[1];
-    } finally {
-      bitmap.close();
-    }
-  }
-  function setPatternImage(data) {
-    pattern.image = data;
-    if (!data) { patternImage = null; return Promise.resolve(); }
-    const url = `data:image/png;base64,${data}`;
-    return new Promise(resolve => {
-      const probe = new Image();
-      probe.onload = () => { patternImage = {url, ratio: probe.naturalHeight / probe.naturalWidth}; resolve(); };
-      probe.onerror = () => { patternImage = null; pattern.image = null; resolve(); };
-      probe.src = url;
-    });
-  }
-  byId("pattern-file").addEventListener("change", async () => {
-    const file = byId("pattern-file").files[0];
-    byId("pattern-file").value = "";
-    if (!file) return;
-    try {
-      await setPatternImage(await preparePattern(file));
-      pattern.imageName = file.name;
-      pattern.kind = "image";
-      savePatternImage();
-      showPattern();
-      update();
-    } catch (error) {
-      status(error.message);
-    }
-  });
   byId("pattern-on").addEventListener("click", () => {
     pattern.on = !pattern.on;
     showPattern();
@@ -1343,6 +1356,141 @@
     byId("size-out").textContent = `${pattern.size} px`;
     update();
   });
+
+  // ---- Overlay picture ----
+  // Shrunk here to at most 320 screen pixels wide; PNG keeps a logo's transparency.
+  async function prepareOverlay(file) {
+    const bitmap = await createImageBitmap(file).catch(() => {
+      throw new Error("The browser couldn't open that picture. Try a PNG or JPEG.");
+    });
+    try {
+      const scale = Math.min(1, 320 / bitmap.width, 960 / bitmap.height);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext("2d");
+      context.imageSmoothingQuality = "high";
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const png = canvas.toDataURL("image/png").split(",", 2)[1];
+      return png.length < 1300 * 1024 ? png : canvas.toDataURL("image/jpeg", 0.92).split(",", 2)[1];
+    } finally {
+      bitmap.close();
+    }
+  }
+  function setOverlayImage(data) {
+    overlay.image = data;
+    if (!data) { overlayImage = null; return Promise.resolve(); }
+    const url = `data:${data.startsWith("/9j/") ? "image/jpeg" : "image/png"};base64,${data}`;
+    return new Promise(resolve => {
+      const probe = new Image();
+      probe.onload = () => { overlayImage = {url, ratio: probe.naturalHeight / probe.naturalWidth}; resolve(); };
+      probe.onerror = () => { overlayImage = null; overlay.image = null; resolve(); };
+      probe.src = url;
+    });
+  }
+  async function useOverlay(file) {
+    if (!file) return;
+    try {
+      await setOverlayImage(await prepareOverlay(file));
+      overlay.imageName = file.name;
+      overlay.on = true;
+      saveOverlayImage();
+      showOverlay();
+      update();
+    } catch (error) {
+      status(error.message);
+    }
+  }
+  byId("overlay-file").addEventListener("change", () => {
+    const file = byId("overlay-file").files[0];
+    byId("overlay-file").value = "";
+    useOverlay(file);
+  });
+
+  function showOverlay() {
+    byId("overlay-on").setAttribute("aria-checked", String(overlay.on));
+    byId("overlay-options").hidden = !overlay.on;
+    byId("overlay-controls").hidden = !overlayImage;
+    byId("overlay-name").textContent = overlayImage ? overlay.imageName || "Your picture" : "Choose a picture";
+    byId("overlay-name").title = byId("overlay-name").textContent;
+    byId("overlay-thumb").style.backgroundImage = overlayImage
+      ? `url("${overlayImage.url}"), repeating-conic-gradient(#2a3442 0 25%, #1b2530 0 50%)` : "";
+    byId("overlay-thumb").style.backgroundSize = overlayImage ? "contain, 12px 12px" : "";
+    byId("overlay-thumb").style.backgroundRepeat = overlayImage ? "no-repeat, repeat" : "";
+    byId("overlay-thumb").style.backgroundPosition = "center";
+    byId("overlay-opacity").value = overlay.opacity;
+    byId("overlay-size").value = overlay.size;
+    byId("overlay-opacity-out").textContent = `${overlay.opacity}%`;
+    byId("overlay-size-out").textContent = `${overlay.size} px`;
+    byId("overlay-repeat").setAttribute("aria-checked", String(overlay.repeat));
+    drawPlacer();
+  }
+  byId("overlay-on").addEventListener("click", () => {
+    overlay.on = !overlay.on;
+    showOverlay();
+    update();
+  });
+  byId("overlay-opacity").addEventListener("input", () => {
+    overlay.opacity = Number(byId("overlay-opacity").value);
+    byId("overlay-opacity-out").textContent = `${overlay.opacity}%`;
+    update();
+  });
+  byId("overlay-size").addEventListener("input", () => {
+    overlay.size = Number(byId("overlay-size").value);
+    byId("overlay-size-out").textContent = `${overlay.size} px`;
+    update();
+  });
+  byId("overlay-repeat").addEventListener("click", () => {
+    overlay.repeat = !overlay.repeat;
+    byId("overlay-repeat").setAttribute("aria-checked", String(overlay.repeat));
+    update();
+  });
+
+  // Where the picture sits: a small screen showing the background and the picture, with
+  // crosshairs that snap to the middle lines like the gradient center.
+  const placer = byId("placer");
+  function drawPlacer() {
+    if (byId("overlay-controls").hidden) return;
+    const [x, y] = [overlay.x, overlay.y];
+    placer.style.background = backgroundCss();
+    placer.innerHTML = `<span class="art"></span><span class="guide v${x === 50 ? " on" : ""}"></span><span class="guide h${y === 50 ? " on" : ""}"></span>`
+      + `<span class="hair v" style="left: ${x}%"></span><span class="hair h" style="top: ${y}%"></span>`
+      + `<span class="dot" style="left: ${x}%; top: ${y}%"></span>`;
+    Object.assign(placer.firstChild.style, overlayCss(placer.clientWidth / 320) || {});
+    placer.setAttribute("aria-label", `Picture position, ${x}% across and ${y}% down. Arrow keys move it; Shift moves it 10.`);
+  }
+  function placeAt(event) {
+    const box = placer.getBoundingClientRect();
+    let x = Math.round(Math.min(100, Math.max(0, (event.clientX - box.left) / box.width * 100)));
+    let y = Math.round(Math.min(100, Math.max(0, (event.clientY - box.top) / box.height * 100)));
+    if (!event.altKey) { x = snapTo(x, 50); y = snapTo(y, 50); }
+    [overlay.x, overlay.y] = [x, y];
+    update();
+  }
+  placer.addEventListener("pointerdown", event => {
+    event.preventDefault();
+    placer.focus({preventScroll: true});
+    placer.setPointerCapture(event.pointerId);
+    placeAt(event);
+    const end = () => {
+      placer.removeEventListener("pointermove", placeAt);
+      placer.removeEventListener("pointerup", end);
+      placer.removeEventListener("pointercancel", end);
+    };
+    placer.addEventListener("pointermove", placeAt);
+    placer.addEventListener("pointerup", end);
+    placer.addEventListener("pointercancel", end);
+  });
+  placer.addEventListener("keydown", event => {
+    const keys = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
+    if (!keys[event.key]) return;
+    event.preventDefault();
+    const [dx, dy] = keys[event.key], step = event.shiftKey ? 10 : 1;
+    if (dx) overlay.x = nudge(overlay.x, dx * step, 50);
+    if (dy) overlay.y = nudge(overlay.y, dy * step, 50);
+    update();
+  });
+  placer.addEventListener("dblclick", () => { overlay.x = overlay.y = 50; update(); });
 
   download.addEventListener("click", async () => {
     const current = revision;
@@ -1380,7 +1528,8 @@
       stops: stops.map(({color, position}) => ({color, position})),
       angle,
       center,
-      pattern: {on: pattern.on, kind: pattern.kind, opacity: pattern.opacity, size: pattern.size},
+      pattern: {on: pattern.on, kind: pattern.kind, opacity: pattern.opacity, size: pattern.size, color: patternColor.value},
+      overlay: {on: overlay.on, opacity: overlay.opacity, size: overlay.size, x: overlay.x, y: overlay.y, repeat: overlay.repeat},
       tab: currentState,
       selectedStop: stops.indexOf(selectedStop),
       pickerOpen: !byId("stop-pop").hidden && popStop === selectedStop,
@@ -1421,10 +1570,10 @@
     const value = image ? {data: image, name: imageName, type: imageType} : null;
     imageStore("readwrite", store => value ? store.put(value, "image") : store.delete("image")).catch(() => {});
   }
-  function savePatternImage() {
+  function saveOverlayImage() {
     if (!restored) return;
-    const value = pattern.image ? {data: pattern.image, name: pattern.imageName} : null;
-    imageStore("readwrite", store => value ? store.put(value, "pattern") : store.delete("pattern")).catch(() => {});
+    const value = overlay.image ? {data: overlay.image, name: overlay.imageName} : null;
+    imageStore("readwrite", store => value ? store.put(value, "overlay") : store.delete("overlay")).catch(() => {});
   }
 
   async function restoreState() {
@@ -1450,6 +1599,16 @@
       if (PATTERNS.some(([name]) => name === p.kind)) pattern.kind = p.kind;
       if (inRange(p.opacity, 0, 100)) pattern.opacity = Math.round(p.opacity);
       if (inRange(p.size, 8, 64)) pattern.size = Math.round(p.size);
+      if (hexColor(p.color)) patternColor.value = p.color;
+    }
+    const o = saved.overlay;
+    if (o && typeof o === "object") {
+      overlay.on = o.on === true;
+      if (inRange(o.opacity, 0, 100)) overlay.opacity = Math.round(o.opacity);
+      if (inRange(o.size, 8, 320)) overlay.size = Math.round(o.size);
+      if (inRange(o.x, 0, 100)) overlay.x = Math.round(o.x);
+      if (inRange(o.y, 0, 100)) overlay.y = Math.round(o.y);
+      overlay.repeat = o.repeat === true;
     }
     if (Number.isInteger(saved.tab) && saved.tab >= 0 && saved.tab < stateNames.length) currentState = saved.tab;
     try {
@@ -1460,10 +1619,10 @@
         imageType = file.type || "";
         setPhotoURL();
       }
-      const tile = await imageStore("readonly", store => store.get("pattern"));
-      if (tile && typeof tile.data === "string") {
-        await setPatternImage(tile.data);
-        pattern.imageName = tile.name || "";
+      const picture = await imageStore("readonly", store => store.get("overlay"));
+      if (picture && typeof picture.data === "string") {
+        await setOverlayImage(picture.data);
+        overlay.imageName = picture.name || "";
       }
     } catch {}
     return saved;
@@ -1482,7 +1641,7 @@
     clearTimeout(resetTimer);
     restored = false;  // stop pagehide from saving the current state back
     try { localStorage.removeItem(STORE_KEY); } catch {}
-    try { await imageStore("readwrite", store => { store.delete("pattern"); return store.delete("image"); }); } catch {}
+    try { await imageStore("readwrite", store => { store.delete("overlay"); return store.delete("image"); }); } catch {}
     scrollTo(0, 0);
     location.reload();
   });
@@ -1543,10 +1702,12 @@
   // Always handled here, so a stray drop never navigates away from the editor.
   // In the editor a picture becomes the background photo; anything else is taken as firmware.
   const isPicture = event => /^image\//.test(event.dataTransfer.items?.[0]?.type || "");
-  const dropTargets = ["firmware-bar", "photo-card", "dropzone"];
+  const dropTargets = ["firmware-bar", "photo-card", "overlay-card", "dropzone"];
+  const onOverlayCard = event => byId("overlay-card").contains(event.target);
   function dropTarget(event) {
     if (!byId("drop-view").hidden) return byId("dropzone");
-    return byId(isPicture(event) ? "photo-card" : "firmware-bar");
+    if (!isPicture(event)) return byId("firmware-bar");
+    return byId(onOverlayCard(event) ? "overlay-card" : "photo-card");
   }
   addEventListener("dragover", event => {
     event.preventDefault();
@@ -1564,6 +1725,7 @@
     if (!file || !byId("loading").hidden) return;
     if (!byId("drop-view").hidden) chooseFirmware(file);
     else if (isFirmware(file.name)) { showDrop(true); chooseFirmware(file); }
+    else if (/^image\//.test(file.type) && onOverlayCard(event)) useOverlay(file);
     else if (/^image\//.test(file.type)) { selectKind("photo"); usePhoto(file); }
   });
   byId("change-firmware").addEventListener("click", () => showDrop(true));
@@ -1818,6 +1980,7 @@
       const saved = await restoreState();
       showKind();
       showPattern();
+      showOverlay();
       showImageName();
       restored = true;
       selectState(currentState);

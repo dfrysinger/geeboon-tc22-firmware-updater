@@ -908,13 +908,56 @@ class PatternTests(unittest.TestCase):
         self.assertEqual(self.pixel(payload, 8, 3), 0xFFFF)
         self.assertEqual(self.pixel(payload, 3, 3), 0x001F)
 
+    def test_pattern_takes_a_color(self):
+        payload, _ = editor.apply_edits(self.base, self.edits(
+            backgroundFill={"kind": "solid", "color": "#000000"},
+            pattern={"kind": "grid", "opacity": 100, "size": 16, "color": "#ff0000"},
+        ))
+        self.assertEqual(self.pixel(payload, 0, 5), 0xF800)
+
+    def picture(self, width, height, color):
+        from PIL import Image
+
+        out = io.BytesIO()
+        Image.new("RGBA", (width, height), color).save(out, format="PNG")
+        return __import__("base64").b64encode(out.getvalue()).decode()
+
+    def test_overlay_picture_is_placed_once_around_its_center(self):
+        payload, _ = editor.apply_edits(self.base, self.edits(
+            backgroundFill={"kind": "solid", "color": "#000000"},
+            overlay={"image": self.picture(10, 10, "#ffffff"), "opacity": 100, "size": 20, "x": 50, "y": 50, "repeat": False},
+        ))
+        self.assertEqual(self.pixel(payload, 160, 120), 0xFFFF)
+        self.assertEqual(self.pixel(payload, 150, 110), 0xFFFF)  # 20 px square from (150, 110)
+        self.assertEqual(self.pixel(payload, 149, 120), 0)
+        self.assertEqual(self.pixel(payload, 170, 120), 0)
+        self.assertEqual(self.pixel(payload, 10, 10), 0)
+
+    def test_repeated_overlay_fills_the_screen_and_sits_over_the_pattern(self):
+        half = self.picture(10, 10, (255, 0, 0, 255))
+        payload, _ = editor.apply_edits(self.base, self.edits(
+            backgroundFill={"kind": "solid", "color": "#000000"},
+            pattern={"kind": "grid", "opacity": 100, "size": 8},
+            overlay={"image": half, "opacity": 100, "size": 10, "x": 0, "y": 0, "repeat": True},
+        ))
+        self.assertEqual(self.pixel(payload, 0, 0), 0xF800)
+        self.assertEqual(self.pixel(payload, 317, 238), 0xF800)
+
     def test_bad_patterns_are_refused(self):
         for pattern in ({"kind": "plaid", "opacity": 50, "size": 16},
                         {"kind": "grid", "opacity": 150, "size": 16},
                         {"kind": "grid", "opacity": 50, "size": 4},
+                        {"kind": "grid", "opacity": 50, "size": 16, "color": "red"},
                         {"kind": "image", "opacity": 50, "size": 16}):
             with self.subTest(pattern=pattern), self.assertRaises(ValueError):
                 editor.apply_edits(self.base, self.edits(pattern=pattern))
+        good = self.picture(4, 4, "#ffffff")
+        for overlay in ({"opacity": 50, "size": 40, "x": 50, "y": 50},
+                        {"image": good, "opacity": 50, "size": 400, "x": 50, "y": 50},
+                        {"image": good, "opacity": 50, "size": 40, "x": 150, "y": 50},
+                        {"image": good, "opacity": 50, "size": 40, "x": 50, "y": 50, "repeat": "yes"}):
+            with self.subTest(overlay=overlay), self.assertRaises(ValueError):
+                editor.apply_edits(self.base, self.edits(overlay=overlay))
 
 
 class FakeDisk:

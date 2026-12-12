@@ -30,8 +30,8 @@ from tc22_theme import (
 )
 
 MAX_IMAGE = 8 * 1024 * 1024
-MAX_PATTERN_IMAGE = 512 * 1024  # the browser shrinks a pattern tile to at most 256 pixels wide
-MAX_REQUEST = (MAX_IMAGE + MAX_PATTERN_IMAGE) * 4 // 3 + 4096
+MAX_OVERLAY_IMAGE = 1024 * 1024  # the browser shrinks an overlay picture to at most 320 pixels wide
+MAX_REQUEST = (MAX_IMAGE + MAX_OVERLAY_IMAGE) * 4 // 3 + 4096
 MAX_FIRMWARE = 1024 * 1024
 MAX_UPLOAD = 16 * 1024 * 1024  # a downloaded zip can carry notes alongside the firmware
 MODES = ("fit", "fill", "stretch")
@@ -97,7 +97,7 @@ def stop_color(stops, t):
     return stops[-1][1]
 
 
-PATTERNS = ("grid", "dots", "diagonal", "lines", "image")
+PATTERNS = ("grid", "dots", "diagonal", "lines")
 
 
 def pattern_alpha(kind, size):
@@ -121,6 +121,17 @@ def pattern_alpha(kind, size):
     return 1, step, bytes(255 if y == 0 else 0 for y in range(step))
 
 
+def size_in(value, low, high, name):
+    if type(value) is not int or not low <= value <= high:
+        raise ValueError(f"{name} must be {low}–{high}")
+    return value
+
+
+def faded(layer, opacity):
+    layer.putalpha(layer.getchannel("A").point(lambda value: round(value * opacity)))
+    return layer
+
+
 def pattern_overlay(pattern):
     """The pattern as a full-screen RGBA layer, its opacity already applied, or None."""
     if pattern is None:
@@ -128,34 +139,72 @@ def pattern_overlay(pattern):
     if not isinstance(pattern, dict) or pattern.get("kind") not in PATTERNS:
         raise ValueError("unknown background pattern")
     opacity = number(pattern.get("opacity"), 0, 100, "pattern opacity") / 100
-    size = pattern.get("size")
-    if type(size) is not int or not 8 <= size <= 64:
-        raise ValueError("pattern size must be 8–64")
+    size = size_in(pattern.get("size"), 8, 64, "pattern size")
+    color = pattern.get("color", "#ffffff")
+    if not isinstance(color, str) or not re.fullmatch(r"#?[0-9a-fA-F]{6}", color):
+        raise ValueError("pattern color must be a hex color like #ffffff")
+    from PIL import Image
+
+    width, height, alpha = pattern_alpha(pattern["kind"], size)
+    tile = Image.new("RGBA", (width, height), "#" + color.removeprefix("#"))
+    tile.putalpha(Image.frombytes("L", (width, height), alpha))
+    layer = Image.new("RGBA", SIZE, (0, 0, 0, 0))
+    for y in range(0, SIZE[1], height):
+        for x in range(0, SIZE[0], width):
+            layer.paste(tile, (x, y))
+    return faded(layer, opacity)
+
+
+def picture_overlay(overlay):
+    """A picture placed once (centered on x, y percent) or repeated, as a full-screen RGBA layer, or None.
+
+    The browser draws its live preview with the same placement; keep it in step with
+    overlayCss() in tc22_editor.html.
+    """
+    if overlay is None:
+        return None
+    if not isinstance(overlay, dict) or not isinstance(overlay.get("image"), str):
+        raise ValueError("choose a picture for the overlay")
+    opacity = number(overlay.get("opacity"), 0, 100, "overlay opacity") / 100
+    width = size_in(overlay.get("size"), 8, 320, "overlay size")
+    x = number(overlay.get("x"), 0, 100, "overlay position")
+    y = number(overlay.get("y"), 0, 100, "overlay position")
+    repeat = overlay.get("repeat", False)
+    if type(repeat) is not bool:
+        raise ValueError("overlay repeat must be true or false")
+    data = base64.b64decode(overlay["image"], validate=True)
+    if len(data) > MAX_OVERLAY_IMAGE:
+        raise ValueError("use a smaller overlay picture")
     from PIL import Image, ImageOps
 
-    if pattern["kind"] == "image":
-        encoded = pattern.get("image")
-        if not isinstance(encoded, str):
-            raise ValueError("choose an image for the pattern")
-        data = base64.b64decode(encoded, validate=True)
-        if len(data) > MAX_PATTERN_IMAGE:
-            raise ValueError("use a smaller pattern image")
-        with Image.open(io.BytesIO(data)) as source:
-            if source.width * source.height > 4_000_000:
-                raise ValueError("use a smaller pattern image")
-            image = ImageOps.exif_transpose(source).convert("RGBA")
-        width = size * 4
-        tile = image.resize((width, max(1, round(image.height * width / image.width))), Image.Resampling.LANCZOS)
-    else:
-        width, height, alpha = pattern_alpha(pattern["kind"], size)
-        tile = Image.new("RGBA", (width, height), "white")
-        tile.putalpha(Image.frombytes("L", (width, height), alpha))
+    with Image.open(io.BytesIO(data)) as source:
+        if source.width * source.height > 4_000_000:
+            raise ValueError("use a smaller overlay picture")
+        image = ImageOps.exif_transpose(source).convert("RGBA")
+    height = max(1, round(image.height * width / image.width))
+    tile = image.resize((width, height), Image.Resampling.LANCZOS)
+    left = round(SIZE[0] * x / 100 - width / 2)
+    top = round(SIZE[1] * y / 100 - height / 2)
     layer = Image.new("RGBA", SIZE, (0, 0, 0, 0))
-    for y in range(0, SIZE[1], tile.height):
-        for x in range(0, SIZE[0], tile.width):
-            layer.paste(tile, (x, y))
-    layer.putalpha(layer.getchannel("A").point(lambda value: round(value * opacity)))
-    return layer
+    if repeat:
+        for row in range(top % height - height, SIZE[1], height):
+            for column in range(left % width - width, SIZE[0], width):
+                layer.paste(tile, (column, row))
+    else:
+        layer.paste(tile, (left, top))
+    return faded(layer, opacity)
+
+
+def overlays(edits):
+    """The pattern with the overlay picture on top, as one layer, or None."""
+    layers = [layer for layer in (pattern_overlay(edits.get("pattern")), picture_overlay(edits.get("overlay")))
+              if layer is not None]
+    if not layers:
+        return None
+    combined = layers[0]
+    for layer in layers[1:]:
+        combined.alpha_composite(layer)
+    return combined
 
 
 def with_overlay(image, overlay):
@@ -286,7 +335,7 @@ def apply_edits(base, edits):
         struct.pack_into("<H", payload, COLOR_OFFSET + 2 * index, parse_color(color))
     encoded = edits.get("image")
     fill = edits.get("backgroundFill")
-    overlay = pattern_overlay(edits.get("pattern"))
+    overlay = overlays(edits)
     if fill is not None:
         if encoded is not None:
             raise ValueError("supply a background color or an image, not both")
