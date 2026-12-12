@@ -60,8 +60,8 @@ The repository does not include vendor firmware, generated firmware packages, or
 Download the repository ZIP from GitHub or clone it:
 
 ```sh
-git clone https://github.com/dfrysinger/geeboon-tc22-firmware-updater.git
-cd geeboon-tc22-firmware-updater
+git clone https://github.com/dfrysinger/unofficial-tc22-firmware-tool.git
+cd unofficial-tc22-firmware-tool
 ```
 
 | Verified firmware | Bytes | SHA-256 of extracted `.bin` |

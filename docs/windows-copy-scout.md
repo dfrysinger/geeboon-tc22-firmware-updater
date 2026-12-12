@@ -2,7 +2,7 @@
 
 Date: 2026-10-25
 
-Repository: `dfrysinger/geeboon-tc22-firmware-updater`
+Repository: `dfrysinger/unofficial-tc22-firmware-tool`
 Visibility: public, confirmed from GitHub repository metadata
 
 ## Result
