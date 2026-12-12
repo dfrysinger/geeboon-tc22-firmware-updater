@@ -15,6 +15,10 @@
   .muted { color: #93a1ae; }
   header, footer { display: flex; align-items: center; gap: 14px; padding: 12px 20px; background: #141a21; }
   header { border-bottom: 1px solid #222b35; }
+  .brand { display: flex; align-items: center; gap: 12px; flex: none; padding-right: 6px; }
+  .brand-icon { flex: none; display: block; }
+  .brand strong { display: block; font-size: 14px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #eef3f8; white-space: nowrap; }
+  .brand span { display: block; font-size: 12px; color: #93a1ae; white-space: nowrap; }
   footer { border-top: 1px solid #222b35; }
   main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 18px; padding: 18px 20px; }
   .left { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; }
@@ -78,13 +82,6 @@
   .firmware-bar .file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #93a1ae; }
   .firmware-bar .hint { margin-left: auto; white-space: nowrap; color: #6f7d8b; }
   @media (max-width: 720px) { .firmware-bar .hint { display: none; } .firmware-bar button { margin-left: auto; } }
-  .chip { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 10px; white-space: nowrap;
-          border: 1px solid #2c3744; background: #11161c; color: #93a1ae; }
-  .chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #6b7785; }
-  .chip.connected { border-color: #1f5c43; background: #11261e; color: #7ee2b0; }
-  .chip.connected::before { background: #3ddc84; box-shadow: 0 0 8px rgb(61 220 132 / 60%); }
-  .chip.problem { border-color: #5c4a2a; background: #241d12; color: #ffcf8a; }
-  .chip.problem::before { background: #ffb347; }
 
   /* The station render frames the live screen; its knob steps through the screens. */
   .stage { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
@@ -189,7 +186,6 @@
   .lib-name { min-width: 0; overflow: hidden; color: #bfccd7; font-size: 12px; text-align: center;
               text-overflow: ellipsis; white-space: nowrap; cursor: default; }
   .lib-card.active .lib-name { color: #eef3f8; }
-  .lib-card.draft .lib-name { color: #e6c07a; font-style: italic; }
   .lib-name input { width: 100%; padding: 1px 4px; border: 1px solid #9de8fa; border-radius: 4px; outline: 0;
                     background: #0f1720; color: #eef3f8; font: inherit; text-align: center; }
   .lib-del { position: absolute; top: 4px; right: 4px; min-width: 22px; height: 22px; padding: 0; border: 0;
@@ -373,12 +369,23 @@
   .dialog dl { margin: 10px 0 0; }
   .dialog dt { font-weight: 600; color: #eef3f8; margin-top: 10px; }
   .dialog dt:first-child { margin-top: 0; }
+  #keep-dialog .dialog-actions .spacer { flex: 1; }
   .dialog dd { margin: 2px 0 0; color: #bfccd7; }
   .dialog h2 { margin: 0 0 14px; font-size: 17px; letter-spacing: 0; text-transform: none; color: #eef3f8; }
 </style>
 <div class="startup" id="loading" role="status"><div class="spinner"></div><span id="loading-text">Starting…</span></div>
 <div class="app">
 <header id="top" hidden>
+  <div class="brand">
+    <svg class="brand-icon" aria-hidden="true" width="40" height="40" viewBox="0 0 256 256"><defs>
+<linearGradient id="brand-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5eaaff"/><stop offset="1" stop-color="#1166de"/></linearGradient>
+<linearGradient id="brand-gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.22"/><stop offset="0.5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<linearGradient id="brand-al" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dfe4e9"/><stop offset="1" stop-color="#a3adb8"/></linearGradient>
+<linearGradient id="brand-sc" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#a8f0ff"/><stop offset="1" stop-color="#2f9fd0"/></linearGradient>
+</defs>
+<rect width="256" height="256" rx="58" fill="url(#brand-bg)"/><rect width="256" height="256" rx="58" fill="url(#brand-gloss)"/><rect x="32" y="144" width="192" height="88" rx="26" fill="url(#brand-al)"/><rect x="40" y="152" width="176" height="72" rx="18" fill="#0b0d10"/><rect x="56" y="168" width="80" height="40" rx="4" fill="url(#brand-sc)"/><circle cx="176" cy="188" r="24" fill="#e3e8ec"/><circle cx="176" cy="188" r="16" fill="#1a1d21"/><defs><mask id="brand-am" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><path d="M128 30V118" stroke="#fff" stroke-width="24" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M92 84L128 118L164 84" stroke="#fff" stroke-width="24" fill="none" stroke-linecap="round" stroke-linejoin="round"/></mask><linearGradient id="brand-clay" gradientUnits="userSpaceOnUse" x1="0" y1="18.0" x2="0" y2="130.0"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dfe8f5"/></linearGradient></defs><g transform="translate(0 8)" opacity="0.35"><path d="M128 30V118" stroke="#0a2f73" stroke-width="24" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M92 84L128 118L164 84" stroke="#0a2f73" stroke-width="24" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g><g mask="url(#brand-am)"><rect width="256" height="256" fill="#8fa9d2"/><g transform="translate(-5 -5)"><path d="M128 30V118" stroke="url(#brand-clay)" stroke-width="24" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M92 84L128 118L164 84" stroke="url(#brand-clay)" stroke-width="24" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g></g></svg>
+    <div><strong>Unofficial TC22 Firmware Tool</strong><span>Theme Designer &amp; Firmware Flasher</span></div>
+  </div>
   <div class="firmware-bar" id="firmware-bar">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#93a1ae" stroke-width="1.8" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
     <strong>Firmware <span id="firmware-version"></span></strong>
@@ -386,7 +393,6 @@
     <span class="hint">or drop another firmware here</span>
     <button id="change-firmware" type="button" class="secondary">Change…</button>
   </div>
-  <span id="station-chip" class="chip" aria-hidden="true">No station</span>
 </header>
 <section id="drop-view" class="drop-view" hidden>
   <label class="dropzone" id="dropzone">
@@ -537,6 +543,17 @@
     <dd>The tool won't send while more than one is connected.</dd>
   </dl>
   <form method="dialog" class="dialog-actions"><button class="primary" autofocus>OK</button></form>
+</dialog>
+<dialog id="keep-dialog" class="dialog" aria-labelledby="keep-title">
+  <h2 id="keep-title">Save your changes?</h2>
+  <p id="keep-text"></p>
+  <form method="dialog" class="dialog-actions">
+    <button value="discard" class="quiet">Don't save</button>
+    <span class="spacer"></span>
+    <button value="cancel" class="secondary">Cancel</button>
+    <button value="new" class="secondary" id="keep-new">Save as new</button>
+    <button value="update" class="primary" id="keep-update"></button>
+  </form>
 </dialog>
 <dialog id="send-result" class="dialog">
   <p id="send-summary"></p>
@@ -1909,27 +1926,51 @@
     });
   }
 
-  // Before another theme replaces the current one, keep the current one if it isn't in the
-  // library as it is: as a draft card ("Midnight (edited)"), or by updating the draft it came from.
-  function keepUnsaved() {
+  // Work that isn't in the library as it is: not an unchanged library theme, and not the
+  // untouched firmware theme.
+  function unsavedWork() {
     const snapshot = themeSnapshot();
-    if (activeTheme.snapshot === snapshot) return null;  // an unchanged library theme
-    if (snapshot === JSON.stringify([defaultTheme, 0, 0])) return null;  // the untouched firmware theme
+    return activeTheme.snapshot !== snapshot && snapshot !== JSON.stringify([defaultTheme, 0, 0]);
+  }
+  const isPreset = item => item.id.startsWith("preset-");
+  const nextThemeName = () => {
+    const mine = library.items.filter(item => /^My theme \d+$/.test(item.name)).map(item => Number(item.name.slice(9)));
+    return `My theme ${Math.max(0, ...mine) + 1}`;
+  };
+
+  // Before another theme replaces unsaved work, ask: update the theme it came from (your own,
+  // not a preset), save it as a new theme, or switch without saving. Resolves false to cancel.
+  function askToKeep(next) {
+    const dialog = byId("keep-dialog");
     const base = library.items.find(item => item.id === activeTheme.id);
-    if (base?.draft) {
-      Object.assign(base, {theme: themeSettings(), pictures: currentPictures(), thumb: null});
-      library.items.unshift(...library.items.splice(library.items.indexOf(base), 1));
-    } else {
-      library.items.unshift({...newEntry(base ? `${base.name} (edited)` : "Unsaved edits", themeSettings(), currentPictures()), draft: true});
-    }
-    saveLibrary();
-    return library.items[0];
+    const update = base && !isPreset(base) ? base : null;
+    byId("keep-text").textContent = base
+      ? `You've changed “${base.name}”. Save your changes before switching to “${next.name}”?`
+      : `Your current theme isn't in your library. Save it before switching to “${next.name}”?`;
+    byId("keep-update").hidden = !update;
+    byId("keep-update").textContent = update ? `Update “${update.name}”` : "";
+    byId("keep-new").className = update ? "secondary" : "primary";
+    dialog.returnValue = "";
+    dialog.showModal();
+    (update ? byId("keep-update") : byId("keep-new")).focus();
+    return new Promise(resolve => dialog.addEventListener("close", () => {
+      const choice = dialog.returnValue;
+      if (choice === "update") {
+        Object.assign(update, {theme: themeSettings(), pictures: currentPictures(), thumb: null});
+        saveLibrary();
+      } else if (choice === "new") {
+        library.items.unshift(newEntry(base ? `${base.name} (edited)` : nextThemeName(), themeSettings(), currentPictures()));
+        saveLibrary();
+        byId("library").scrollLeft = 0;
+      }
+      if (choice === "update" || choice === "new") { drawLibrary(); schedule(); }
+      resolve(choice === "update" || choice === "new" || choice === "discard");
+    }, {once: true}));
   }
 
   async function useTheme(item) {
     if (!defaultTheme) return;
-    const kept = keepUnsaved();
-    if (kept) { drawLibrary(); byId("library").scrollLeft = 0; schedule(); }
+    if (unsavedWork() && !(await askToKeep(item))) return;
     closePicker();
     const theme = item.theme || {};
     applySettings({...defaultTheme, ...theme, colors: {...defaultTheme.colors, ...theme.colors}});
@@ -2017,8 +2058,7 @@
     add.setAttribute("role", "listitem");
     add.innerHTML = `<button type="button" class="lib-apply" title="Add the current theme to your library"><b>+</b>Add current</button>`;
     add.firstChild.addEventListener("click", async () => {
-      const mine = library.items.filter(item => /^My theme \d+$/.test(item.name)).map(item => Number(item.name.slice(9)));
-      const entry = newEntry(`My theme ${Math.max(0, ...mine) + 1}`, themeSettings(), currentPictures());
+      const entry = newEntry(nextThemeName(), themeSettings(), currentPictures());
       await addToLibrary(entry);
       activeTheme = {id: entry.id, snapshot: themeSnapshot()};
       markActive();
@@ -2028,7 +2068,7 @@
     row.append(add);
     for (const item of library.items) {
       const card = document.createElement("div");
-      card.className = item.draft ? "lib-card draft" : "lib-card";
+      card.className = "lib-card";
       card.dataset.id = item.id;
       card.setAttribute("role", "listitem");
       card.innerHTML = `<button type="button" class="lib-apply"></button><span class="lib-name"></span>`
@@ -2039,8 +2079,7 @@
       if (item.thumb?.version === firmwareVersion && item.thumb.url) apply.style.backgroundImage = `url("${item.thumb.url}")`;
       else if (item.thumb?.version !== firmwareVersion) apply.classList.add("pending");
       name.textContent = item.name;
-      name.title = item.draft ? `${item.name}: kept for you when you switched themes. Double-click to name it.`
-        : `${item.name}: double-click to rename`;
+      name.title = `${item.name}: double-click to rename`;
       remove.title = remove.ariaLabel = `Delete ${item.name}`;
       apply.addEventListener("click", () => { disarm(); useTheme(item); });
       name.addEventListener("dblclick", () => rename(card, item));
@@ -2079,7 +2118,7 @@
       done = true;
       renaming = false;
       const name = input.value.trim();
-      if (keep && name) { item.name = name; delete item.draft; saveLibrary(); }
+      if (keep && name) { item.name = name; saveLibrary(); }
       drawLibrary();
     };
     input.addEventListener("keydown", event => {
@@ -2408,11 +2447,6 @@
     const plugged = ["connected", "waiting", "problem"].includes(kind);
     byId("station-cord").hidden = !plugged;
     byId("station-plain").hidden = plugged;
-    // The header keeps a short version in view.
-    const chip = byId("station-chip");
-    chip.className = `chip ${kind === "waiting" ? "" : kind}`;
-    chip.textContent = {connected: "Station connected", waiting: "Checking the station…", problem: "Station problem"}[kind]
-      || (sentWaiting ? "Sent" : "No station");
   }
 
   async function checkStation() {
