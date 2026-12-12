@@ -6,9 +6,11 @@
 <link rel="icon" href="/favicon.ico">
 <style>
   :root { color-scheme: dark; font: 16px system-ui; background: #11151a; color: #eef3f8; }
-  body { max-width: 940px; margin: auto; padding: 24px; }
+  body { max-width: 877px; margin: auto; padding: 24px; }
   p, small { color: #bfccd7; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr); gap: 22px; }
+  /* At full width the preview is just wide enough for its tabs (400 + padding = 434 px) beside 421 px of controls;
+     narrower windows keep the same proportions. */
+  main { display: grid; grid-template-columns: minmax(0, 421fr) minmax(0, 434fr); gap: 22px; }
   section, fieldset { border: 1px solid #495462; border-radius: 10px; padding: 16px; }
   fieldset { min-width: 0; margin: 0 0 14px; }
   legend { font-weight: 650; padding: 0 8px; margin-left: -4px; }
