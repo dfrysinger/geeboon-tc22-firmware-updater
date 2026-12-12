@@ -174,6 +174,37 @@
          background: #1b2530; border: 1px solid #607081; border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 50%); }
   .line-wrap > .pop { top: 26px; }
   div.color > .pop { top: calc(100% + 6px); left: 0; transform: none; }
+  /* Theme library: one scrolling row of cards; the delete button shows on hover or focus. */
+  .library { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 10px; margin: 0 -2px;
+             scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #3a4757 transparent; }
+  .lib-card { position: relative; flex: none; width: 96px; display: grid; gap: 5px; scroll-snap-align: start; }
+  .lib-apply { display: block; width: 96px; height: 72px; padding: 0; border: 1px solid #2a3442; border-radius: 8px;
+               background: #0b0f14 center / cover no-repeat; cursor: pointer; }
+  .lib-apply:hover { border-color: #7d8d9d; }
+  .lib-apply:focus-visible { outline: 2px solid #9de8fa; outline-offset: 2px; }
+  .lib-apply.pending { background-image: linear-gradient(110deg, #10161d 30%, #1b2530 50%, #10161d 70%);
+                       background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+  .lib-card.active .lib-apply { border-color: #9de8fa; box-shadow: 0 0 0 1px #9de8fa; }
+  .lib-name { min-width: 0; overflow: hidden; color: #bfccd7; font-size: 12px; text-align: center;
+              text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+  .lib-card.active .lib-name { color: #eef3f8; }
+  .lib-name input { width: 100%; padding: 1px 4px; border: 1px solid #9de8fa; border-radius: 4px; outline: 0;
+                    background: #0f1720; color: #eef3f8; font: inherit; text-align: center; }
+  .lib-del { position: absolute; top: 4px; right: 4px; min-width: 22px; height: 22px; padding: 0; border: 0;
+             border-radius: 11px; background: rgb(10 14 19 / 80%); color: #eef3f8; font-size: 12px; cursor: pointer;
+             opacity: 0; transition: opacity .12s; }
+  .lib-card:hover .lib-del, .lib-card:focus-within .lib-del, .lib-card.arming .lib-del { opacity: 1; }
+  .lib-del:hover { background: #3a4757; }
+  .lib-del:focus-visible { outline: 2px solid #9de8fa; }
+  /* Armed, the whole picture becomes the confirm button. */
+  .lib-card.arming .lib-del { top: 0; right: 0; width: 96px; height: 72px; border-radius: 8px;
+                              background: rgb(160 38 28 / 88%); font-size: 13px; font-weight: 600; }
+  .lib-card.arming .lib-del:hover { background: rgb(190 45 33 / 95%); }
+  .lib-add .lib-apply { display: grid; place-items: center; align-content: center; gap: 2px; border-style: dashed;
+                        background: none; color: #93a1ae; font-size: 12px; }
+  .lib-add .lib-apply:hover { color: #eef3f8; }
+  .lib-add .lib-apply b { font-size: 22px; font-weight: 300; line-height: 1; }
   /* Text colors: four swatches across, name and hex under each; the longer description is the tooltip. */
   #colors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
   #colors div.color { display: flex; flex-direction: column; gap: 6px; margin: 0; }
@@ -390,6 +421,10 @@
   </div>
   <aside>
     <section>
+      <h2 id="library-heading">Themes</h2>
+      <div class="library" id="library" role="list" aria-labelledby="library-heading"></div>
+    </section>
+    <section>
       <h2>Text colors</h2>
       <div id="colors"></div>
     </section>
@@ -480,7 +515,7 @@
   <button id="station-help" type="button" class="quiet">I did, it's not working.</button>
   <button id="reset" type="button" class="quiet" title="Forget your saved changes and start from the stock theme">Reset to defaults</button>
   <button id="open-theme" type="button" class="quiet" title="Load a .tc22theme file someone shared, or one you saved">Open theme…</button>
-  <button id="save-theme" type="button" class="quiet" title="Save colors, background, pattern and pictures as one file to keep or share. Works with any firmware version.">Save theme</button>
+  <button id="save-theme" type="button" class="quiet" title="Save colors, background, pattern and pictures as one file to keep or share. Works with any firmware version.">Save theme file</button>
   <input id="theme-file" type="file" accept=".tc22theme" hidden>
   <button id="download" type="button" class="secondary" disabled title="Save the firmware with this theme, to send to the station later">Save firmware</button>
   <button id="send" type="button" class="primary" disabled>Send to station</button>
@@ -740,6 +775,7 @@
     syncBase();
     revision++;
     saveState();
+    if (defaultTheme) markActive();
     syncButtons();
     paint();
     schedule();
@@ -756,7 +792,9 @@
     const key = JSON.stringify(colors());
     const order = stateIds.map((_, index) => (currentState + index) % stateIds.length);
     const index = order.find(i => layers[i]?.key !== key);
-    return index === undefined ? null : () => renderLayer(index, key);
+    if (index !== undefined) return () => renderLayer(index, key);
+    const thumb = defaultTheme && thumbWanted();  // library pictures last, when nothing else is waiting
+    return thumb ? () => renderThumb(thumb) : null;
   }
 
   async function pump() {
@@ -1751,6 +1789,7 @@
   function viewSettings() {
     return {
       tab: currentState,
+      activeTheme: defaultTheme && activeTheme.snapshot === themeSnapshot() ? activeTheme.id : null,
       selectedStop: stops.indexOf(selectedStop),
       pickerOpen: !byId("stop-pop").hidden && popStop === selectedStop,
       panelScroll: Math.round(document.querySelector("aside").scrollTop),
@@ -1767,19 +1806,16 @@
   // firmware, so it works with any firmware version the editor can load.
   const THEME_FORMAT = "tc22-theme";
   const THEME_LIMITS = {photo: 12 * 1024 * 1024, overlay: 3 * 1024 * 1024};  // base64 characters
+  const currentPictures = () => ({
+    photo: image ? {data: image, name: imageName, type: imageType} : null,
+    overlay: overlay.image ? {data: overlay.image, name: overlay.imageName} : null,
+  });
   byId("save-theme").addEventListener("click", () => {
-    const theme = {
-      format: THEME_FORMAT,
-      version: 1,
-      ...themeSettings(),
-      pictures: {
-        photo: image ? {data: image, name: imageName, type: imageType} : null,
-        overlay: overlay.image ? {data: overlay.image, name: overlay.imageName} : null,
-      },
-    };
+    const theme = {format: THEME_FORMAT, version: 1, ...themeSettings(), pictures: currentPictures()};
+    const active = library.items.find(item => item.id === activeTheme.id && isActive(item));
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([JSON.stringify(theme)], {type: "application/octet-stream"}));
-    link.download = "My TC22 theme.tc22theme";
+    link.download = `${(active?.name || "My TC22 theme").replace(/[\\/:*?"<>|]+/g, "-")}.tc22theme`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   });
@@ -1804,8 +1840,233 @@
   const picture = (value, limit) => value && typeof value === "object" && typeof value.data === "string"
     && value.data.length <= limit && /^[A-Za-z0-9+/]+=*$/.test(value.data);
 
-  // Opening a theme replaces the current one: it is stored where the editor keeps its own
-  // settings and the page reloads, so it goes through the same checks as a saved session.
+  // ---- Theme library ----
+  // A row of themes: presets to start from, themes you added, and shared files you opened.
+  // Each card's picture is the Work screen as the firmware draws that theme, rendered when
+  // the editor is otherwise idle and kept per firmware version. Stored in IndexedDB.
+  const THEME_PRESETS = [
+    ["Original", {}],
+    ["Midnight", {colors: {work: "#f4f7ff", sleep: "#9fb8ff", shutdown: "#7fd1ff", info: "#c9d4ea"},
+      background: "color", fill: "linear", angle: 180, stops: [{color: "#1b2f5e", position: 0}, {color: "#05070d", position: 100}]}],
+    ["Ember", {colors: {work: "#ffe6c7", sleep: "#ffb35c", shutdown: "#ff8a5c", info: "#ffd9a8"},
+      background: "color", fill: "radial", center: [50, 40], stops: [{color: "#7a1f0e", position: 0}, {color: "#1a0503", position: 100}]}],
+    ["Blueprint", {colors: {work: "#ffffff", sleep: "#a9d6ff", shutdown: "#ffe08a", info: "#d6ecff"},
+      background: "color", fill: "solid", solid: "#0d3b66",
+      pattern: {on: true, kind: "grid", opacity: 18, size: 16, color: "#ffffff"}}],
+    ["Forest", {colors: {work: "#eafff5", sleep: "#9be8c4", shutdown: "#f5e7a1", info: "#c8efdc"},
+      background: "color", fill: "linear", angle: 160, stops: [{color: "#1f5c45", position: 0}, {color: "#07140f", position: 100}],
+      pattern: {on: true, kind: "dots", opacity: 20, size: 12, color: "#b6f5d8"}}],
+    ["Synthwave", {colors: {work: "#fdf5ff", sleep: "#5ee7ff", shutdown: "#ffd166", info: "#ffb3e6"},
+      background: "color", fill: "linear", angle: 180,
+      stops: [{color: "#120338", position: 0}, {color: "#5b1a8c", position: 60}, {color: "#d1407f", position: 100}],
+      pattern: {on: true, kind: "lines", opacity: 12, size: 16, color: "#ffffff"}}],
+    ["Mono", {colors: {work: "#ffffff", sleep: "#bdbdbd", shutdown: "#e0e0e0", info: "#9e9e9e"},
+      background: "color", fill: "solid", solid: "#000000"}],
+    ["Paper", {colors: {work: "#2b2118", sleep: "#5b4a36", shutdown: "#8a2f1d", info: "#4a3f33"},
+      background: "color", fill: "solid", solid: "#ece3d0",
+      pattern: {on: true, kind: "diagonal", opacity: 10, size: 12, color: "#8a7a5c"}}],
+  ];
+  const library = {items: [], loaded: null};
+  let defaultTheme = null;  // the firmware's own theme, which every theme starts from
+  let activeTheme = {id: null, snapshot: null};
+  const newEntry = (name, theme, pictures = null) =>
+    ({id: `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name, theme, pictures, thumb: null});
+
+  function loadLibrary() {
+    library.loaded ??= imageStore("readonly", store => store.get("library")).catch(() => null).then(stored => {
+      if (Array.isArray(stored?.items)) library.items = stored.items;
+      else {  // first run: start with the presets
+        library.items = THEME_PRESETS.map(([name, theme], index) => ({...newEntry(name, theme), id: `preset-${index}`}));
+        saveLibrary();
+      }
+    });
+    return library.loaded;
+  }
+  function saveLibrary() {
+    return imageStore("readwrite", store => store.put({items: library.items}, "library")).catch(() => {});
+  }
+  async function addToLibrary(entry) {
+    await loadLibrary();
+    library.items.unshift(entry);
+    await saveLibrary();
+    drawLibrary();
+    schedule();
+  }
+
+  // What the current theme looks like, to light up the card it came from until it's changed.
+  const themeSnapshot = () => JSON.stringify([themeSettings(), image?.length ?? 0, overlay.image?.length ?? 0]);
+  const isActive = item => item.id === activeTheme.id && activeTheme.snapshot === themeSnapshot();
+  function markActive() {
+    const snapshot = activeTheme.id && themeSnapshot();
+    byId("library").querySelectorAll(".lib-card[data-id]").forEach(card => {
+      const on = card.dataset.id === activeTheme.id && snapshot === activeTheme.snapshot;
+      card.classList.toggle("active", on);
+      card.querySelector(".lib-apply").setAttribute("aria-pressed", String(on));
+    });
+  }
+
+  async function useTheme(item) {
+    if (!defaultTheme) return;
+    closePicker();
+    const theme = item.theme || {};
+    applySettings({...defaultTheme, ...theme, colors: {...defaultTheme.colors, ...theme.colors}});
+    ++uploadRequest;
+    loadingImage = false;
+    const photoFile = item.pictures?.photo, overlayFile = item.pictures?.overlay;
+    image = photoFile?.data || null;
+    imageName = photoFile?.name || "";
+    imageType = photoFile?.type || "";
+    upload.value = "";
+    await setPhotoURL();
+    await setOverlayImage(overlayFile?.data || null);
+    overlay.imageName = overlayFile?.name || "";
+    saveImage();
+    saveOverlayImage();
+    showKind();
+    showPattern();
+    showOverlay();
+    showImageName();
+    update();
+    activeTheme = {id: item.id, snapshot: themeSnapshot()};
+    markActive();
+  }
+
+  // The render request for a library theme, built like settings() is from the editor.
+  function themeEdits(item) {
+    const theme = {...defaultTheme, ...item.theme, colors: {...defaultTheme.colors, ...item.theme?.colors}};
+    const fill = theme.background !== "color" ? "photo" : ["solid", "linear", "radial"].includes(theme.fill) ? theme.fill : "solid";
+    const sorted = [...theme.stops].sort((a, b) => a.position - b.position);
+    const backgroundFill = fill === "photo" ? null
+      : fill === "solid" ? {kind: "solid", color: theme.solid}
+      : fill === "linear" ? {kind: "linear", stops: sorted, angle: theme.angle}
+      : {kind: "radial", stops: sorted, center: theme.center, shape: "ellipse"};
+    const pictures = item.pictures || {};
+    const pat = theme.pattern;
+    return {
+      colors: theme.colors,
+      image: fill === "photo" ? pictures.photo?.data || null : null,
+      photo: fill === "photo" ? placed({...placement(), ...theme.photo}) : null,
+      backgroundFill,
+      pattern: pat?.on ? {kind: pat.kind, opacity: pat.opacity, size: pat.size, color: pat.color} : null,
+      overlay: theme.overlay?.on && pictures.overlay?.data ? {image: pictures.overlay.data, ...placed({...placement(), ...theme.overlay})} : null,
+      state: stateIds[0],
+    };
+  }
+  const thumbWanted = () => library.items.find(item => item.thumb?.version !== firmwareVersion);
+  async function renderThumb(item) {
+    let url = null;
+    try {
+      const bitmap = await createImageBitmap(await send("/preview", themeEdits(item)));
+      const canvas = Object.assign(document.createElement("canvas"), {width: 192, height: 144});
+      const context = canvas.getContext("2d");
+      context.imageSmoothingQuality = "high";
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      url = canvas.toDataURL("image/jpeg", 0.85);
+    } catch {}
+    item.thumb = {version: firmwareVersion, url};
+    saveLibrary();
+    // Only this card changes, so a name being typed elsewhere in the row isn't lost.
+    const apply = byId("library").querySelector(`[data-id="${item.id}"] .lib-apply`);
+    if (apply) {
+      apply.classList.remove("pending");
+      if (url) apply.style.backgroundImage = `url("${url}")`;
+    }
+  }
+
+  let armedCard = null, armTimer;
+  function disarm() {
+    clearTimeout(armTimer);
+    if (!armedCard) return;
+    armedCard.classList.remove("arming");
+    const button = armedCard.querySelector(".lib-del");
+    button.textContent = "✕";
+    armedCard = null;
+  }
+  let renaming = false;
+  function drawLibrary() {
+    if (renaming) return;  // redrawn when the name is done
+    const row = byId("library");
+    const scroll = row.scrollLeft;
+    row.replaceChildren();
+    const add = document.createElement("div");
+    add.className = "lib-card lib-add";
+    add.setAttribute("role", "listitem");
+    add.innerHTML = `<button type="button" class="lib-apply" title="Add the current theme to your library"><b>+</b>Add current</button>`;
+    add.firstChild.addEventListener("click", async () => {
+      const mine = library.items.filter(item => /^My theme \d+$/.test(item.name)).map(item => Number(item.name.slice(9)));
+      const entry = newEntry(`My theme ${Math.max(0, ...mine) + 1}`, themeSettings(), currentPictures());
+      await addToLibrary(entry);
+      activeTheme = {id: entry.id, snapshot: themeSnapshot()};
+      markActive();
+      byId("library").scrollLeft = 0;
+      rename(byId("library").querySelector(`[data-id="${entry.id}"]`), entry);
+    });
+    row.append(add);
+    for (const item of library.items) {
+      const card = document.createElement("div");
+      card.className = "lib-card";
+      card.dataset.id = item.id;
+      card.setAttribute("role", "listitem");
+      card.innerHTML = `<button type="button" class="lib-apply"></button><span class="lib-name"></span>`
+        + `<button type="button" class="lib-del">✕</button>`;
+      const [apply, name, remove] = card.children;
+      apply.title = `Use “${item.name}”`;
+      apply.setAttribute("aria-label", `Use the ${item.name} theme`);
+      if (item.thumb?.version === firmwareVersion && item.thumb.url) apply.style.backgroundImage = `url("${item.thumb.url}")`;
+      else if (item.thumb?.version !== firmwareVersion) apply.classList.add("pending");
+      name.textContent = item.name;
+      name.title = `${item.name} — double-click to rename`;
+      remove.title = remove.ariaLabel = `Delete ${item.name}`;
+      apply.addEventListener("click", () => { disarm(); useTheme(item); });
+      name.addEventListener("dblclick", () => rename(card, item));
+      remove.addEventListener("click", () => {
+        if (armedCard !== card) {  // first click asks, so a stray click can't lose a theme
+          disarm();
+          armedCard = card;
+          card.classList.add("arming");
+          remove.textContent = "Delete?";
+          armTimer = setTimeout(disarm, 3000);
+          return;
+        }
+        disarm();
+        library.items = library.items.filter(other => other !== item);
+        if (activeTheme.id === item.id) activeTheme = {id: null, snapshot: null};
+        saveLibrary();
+        drawLibrary();
+      });
+      row.append(card);
+    }
+    row.scrollLeft = scroll;
+    markActive();
+  }
+  function rename(card, item) {
+    if (!card) return;
+    const label = card.querySelector(".lib-name");
+    const input = Object.assign(document.createElement("input"), {value: item.name, maxLength: 40});
+    input.setAttribute("aria-label", "Theme name");
+    label.replaceChildren(input);
+    renaming = true;
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = keep => {
+      if (done) return;
+      done = true;
+      renaming = false;
+      const name = input.value.trim();
+      if (keep && name) { item.name = name; saveLibrary(); }
+      drawLibrary();
+    };
+    input.addEventListener("keydown", event => {
+      if (event.key === "Enter") finish(true);
+      else if (event.key === "Escape") finish(false);
+    });
+    input.addEventListener("blur", () => finish(true));
+  }
+
+  // Opening a theme before any firmware is chosen: it is stored where the editor keeps its
+  // own settings and the page reloads, so it goes through the same checks as a saved session.
   async function openTheme(file) {
     let theme;
     try {
@@ -1819,6 +2080,14 @@
     const {format, version, pictures, ...settings} = theme;
     const photoFile = picture(pictures?.photo, THEME_LIMITS.photo) ? pictures.photo : null;
     const overlayFile = picture(pictures?.overlay, THEME_LIMITS.overlay) ? pictures.overlay : null;
+    const entry = newEntry(file.name.replace(/\.tc22theme$/i, ""), settings, {photo: photoFile, overlay: overlayFile});
+    if (restored) {  // the editor is open: add it to the library and use it now
+      addToLibrary(entry);
+      await useTheme(entry);
+      return;
+    }
+    // No firmware yet: keep it for when the editor opens.
+    try { await addToLibrary(entry); } catch {}
     try {
       await imageStore("readwrite", store => {
         if (photoFile) store.put({data: photoFile.data, name: String(photoFile.name || ""), type: String(photoFile.type || "")}, "image");
@@ -1879,14 +2148,12 @@
     place.lock = saved.lock !== false;
     place.preset = PRESETS.includes(saved.preset) ? saved.preset : "custom";
   }
-  async function restoreState() {
-    let saved = null;
-    try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch {}
-    if (!saved || typeof saved !== "object") return null;
+  // Apply theme settings (a saved session, a library theme or a theme file), checking each one.
+  function applySettings(saved) {
     for (const [name, field] of Object.entries(controls)) {
       if (hexColor(saved.colors?.[name])) field.value = saved.colors[name];
     }
-    if (saved.background === "color") kind = ["solid", "linear", "radial"].includes(saved.fill) ? saved.fill : "solid";
+    kind = saved.background !== "color" ? "photo" : ["solid", "linear", "radial"].includes(saved.fill) ? saved.fill : "solid";
     restorePlacement(photo, saved.photo);
     if (hexColor(saved.solid)) solid.value = saved.solid;
     if (Array.isArray(saved.stops) && saved.stops.length >= 2 && saved.stops.length <= 16
@@ -1909,6 +2176,12 @@
       overlay.on = o.on === true;
       restorePlacement(overlay, o);
     }
+  }
+  async function restoreState() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch {}
+    if (!saved || typeof saved !== "object") return null;
+    applySettings(saved);
     if (Number.isInteger(saved.tab) && saved.tab >= 0 && saved.tab < stateNames.length) currentState = saved.tab;
     try {
       const file = await imageStore("readonly", store => store.get("image"));
@@ -2276,7 +2549,11 @@
         if (reply.ok) stockURL = URL.createObjectURL(await reply.blob());
         if (stockURL) stockImage = await loadPicture(stockURL);
       } catch {}
+      defaultTheme = themeSettings();
       const saved = await restoreState();
+      await loadLibrary();
+      if (library.items.some(item => item.id === saved?.activeTheme)) activeTheme = {id: saved.activeTheme, snapshot: themeSnapshot()};
+      drawLibrary();
       showKind();
       showPattern();
       showOverlay();
