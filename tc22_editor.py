@@ -75,7 +75,8 @@ def stop_color(stops, t):
     return stops[-1][1]
 
 
-PATTERNS = ("grid", "dots", "diagonal", "lines", "checker", "crosshatch", "waves", "plus")
+PATTERNS = ("grid", "dots", "diagonal", "lines", "checker", "crosshatch", "waves", "plus", "rings", "spiral")
+FIELD_PATTERNS = ("rings", "spiral")  # drawn across the whole screen around its center, not tiled
 
 
 PATTERN_SPAN = 400  # a square this wide covers the 320 x 240 screen turned to any angle
@@ -122,6 +123,22 @@ def pattern_alpha(kind, size):
     return 1, step, bytes(255 if y == 0 else 0 for y in range(step))
 
 
+def field_alpha(kind, size, rotation):
+    """Rings or a spiral around the screen's center, `size` pixels apart, as alpha bytes for the
+    whole screen. The spiral turns clockwise by `rotation` degrees. Keep in step with patternField()
+    in tc22_editor.html."""
+    turn = math.radians(rotation)
+    alpha = bytearray()
+    for y in range(SIZE[1]):
+        for x in range(SIZE[0]):
+            dx, dy = x + 0.5 - SIZE[0] / 2, y + 0.5 - SIZE[1] / 2
+            rings = math.hypot(dx, dy) / size
+            if kind == "spiral":
+                rings -= (math.atan2(dy, dx) - turn) / (2 * math.pi)
+            alpha.append(round(255 * max(0, 1 - abs(rings - round(rings)) * size)))
+    return bytes(alpha)
+
+
 def size_in(value, low, high, name):
     if type(value) is not int or not low <= value <= high:
         raise ValueError(f"{name} must be {low}–{high}")
@@ -146,7 +163,11 @@ def pattern_overlay(pattern):
         raise ValueError("pattern color must be a hex color like #ffffff")
     from PIL import Image
 
-    rotation = number(pattern.get("rotation", 0), 0, 180, "pattern rotation")
+    rotation = number(pattern.get("rotation", 0), -180, 180, "pattern rotation")
+    if pattern["kind"] in FIELD_PATTERNS:
+        layer = Image.new("RGBA", SIZE, "#" + color.removeprefix("#"))
+        layer.putalpha(Image.frombytes("L", SIZE, field_alpha(pattern["kind"], size, rotation)))
+        return faded(layer, opacity)
     width, height, alpha = pattern_alpha(pattern["kind"], size)
     tile = Image.new("RGBA", (width, height), "#" + color.removeprefix("#"))
     tile.putalpha(Image.frombytes("L", (width, height), alpha))

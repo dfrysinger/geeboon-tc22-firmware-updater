@@ -244,13 +244,10 @@
             overflow: hidden; cursor: crosshair; touch-action: none; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%); }
   .picker:focus-visible { outline: 2px solid #9de8fa; outline-offset: 3px; }
   .picker span { position: absolute; pointer-events: none; }
-  .picker .guide { background: rgb(255 255 255 / 18%); }
+  .picker .guide { background: rgb(255 255 255 / 40%); mix-blend-mode: difference; }  /* shows on light colors too */
   .picker .guide.v { top: 0; bottom: 0; left: 50%; width: 1px; }
   .picker .guide.h { left: 0; right: 0; top: 50%; height: 1px; }
-  .picker .guide.on { background: #9de8fa; }
-  .picker .hair { background: rgb(255 255 255 / 40%); mix-blend-mode: difference; }
-  .picker .hair.v { top: 0; bottom: 0; width: 1px; }
-  .picker .hair.h { left: 0; right: 0; height: 1px; }
+  .picker .guide.on { background: #9de8fa; mix-blend-mode: normal; }
   .picker .dot { width: 14px; height: 14px; margin: -9px 0 0 -9px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #000; }
   .picker .ring { left: 50%; top: 50%; width: 120px; height: 120px; margin: -61px 0 0 -61px; border-radius: 50%;
                   border: 1px dashed rgb(255 255 255 / 35%); }
@@ -268,8 +265,12 @@
   .toggle[aria-checked="true"] { background: #2fb7d6; }
   .toggle[aria-checked="true"]::after { transform: translateX(16px); }
   .toggle:focus-visible { outline: 2px solid #9de8fa; outline-offset: 2px; }
-  .patterns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
-  .patterns button { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; background: none; border: 0;
+  .patterns { display: flex; gap: 8px; margin: 12px -2px; padding: 2px 2px 3px; overflow-x: auto; scroll-snap-type: x proximity;
+               scrollbar-width: none; mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+  .patterns::-webkit-scrollbar { display: none; }
+  .patterns.at-end { mask-image: none; }
+  .patterns button { flex: none; width: 72px; scroll-snap-align: start;
+                     display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; background: none; border: 0;
                      color: #93a1ae; font-size: 11px; cursor: pointer; }
   .patterns .swatch { aspect-ratio: 4 / 3; border-radius: 6px; box-shadow: 0 0 0 1px #2c3744; background-color: #1a3a63;
                       display: grid; place-items: center; font-size: 18px; color: #bfccd7; image-rendering: pixelated; }
@@ -698,6 +699,31 @@
 
   // One tile of a pattern, in screen pixels. Same definitions as pattern_alpha() in tc22_editor.py.
   const tiles = new Map();
+  // Rings or a spiral around the center of a width x height picture, `size` pixels apart; the
+  // spiral turns clockwise by `rotation` degrees (field_alpha in tc22_editor.py).
+  function patternField(name, size, color, rotation, width = 320, height = 240) {
+    const key = `field:${name}:${size}:${color}:${rotation}:${width}`;
+    if (tiles.has(key)) return tiles.get(key);
+    const canvas = Object.assign(document.createElement("canvas"), {width, height});
+    const context = canvas.getContext("2d");
+    const pixels = context.createImageData(width, height);
+    const [r, g, b] = hexToRgb(color), turn = rotation * Math.PI / 180;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const dx = x + 0.5 - width / 2, dy = y + 0.5 - height / 2;
+        let rings = Math.hypot(dx, dy) / size;
+        if (name === "spiral") rings -= (Math.atan2(dy, dx) - turn) / (2 * Math.PI);
+        const i = (y * width + x) * 4;
+        pixels.data[i] = r; pixels.data[i + 1] = g; pixels.data[i + 2] = b;
+        pixels.data[i + 3] = Math.round(255 * Math.max(0, 1 - Math.abs(rings - Math.round(rings)) * size));
+      }
+    }
+    context.putImageData(pixels, 0, 0);
+    const field = {url: canvas.toDataURL(), width, height, field: true};
+    tiles.set(key, field);
+    return field;
+  }
+
   function patternTile(name, size, color) {
     const key = `${name}:${size}:${color}`;
     if (tiles.has(key)) return tiles.get(key);
@@ -760,7 +786,9 @@
     get("bg").style.background = backgroundCss();
     Object.assign(get("photo").style, photoLayerCss(scale));
     const pat = get("pattern"), over = get("overlay");
-    const tile = upto !== "photo" && pattern.on && patternTile(pattern.kind, pattern.size, patternColor.value);
+    const tile = upto !== "photo" && pattern.on && (FIELD_PATTERNS.includes(pattern.kind)
+      ? patternField(pattern.kind, pattern.size, patternColor.value, pattern.rotation)
+      : patternTile(pattern.kind, pattern.size, patternColor.value));
     pat.hidden = !tile;
     if (tile) {
       pat.style.backgroundImage = `url("${tile.url}")`;
@@ -768,7 +796,7 @@
       pat.style.opacity = pattern.opacity / 100;
       // Turned: a 400 px square around the screen's center, with a tile corner on the screen's
       // top left as at 0°, turned clockwise (pattern_overlay in tc22_editor.py does the same).
-      const turned = pattern.rotation > 0;
+      const turned = pattern.rotation !== 0 && !tile.field;  // a field is drawn already turned
       Object.assign(pat.style, turned ? {
         left: `${-40 * scale}px`, top: `${-80 * scale}px`, width: `${400 * scale}px`, height: `${400 * scale}px`,
         backgroundPosition: `${40 * scale}px ${80 * scale}px`, transform: `rotate(${pattern.rotation}deg)`,
@@ -1387,7 +1415,6 @@
     } else {
       const [x, y] = center;
       picker.innerHTML = `<span class="guide v${x === 50 ? " on" : ""}"></span><span class="guide h${y === 50 ? " on" : ""}"></span>`
-        + `<span class="hair v" style="left: ${x}%"></span><span class="hair h" style="top: ${y}%"></span>`
         + `<span class="dot" style="left: ${x}%; top: ${y}%"></span><span class="readout">${x}%, ${y}%</span>`;
       picker.setAttribute("aria-label", `Gradient center, ${x}% across and ${y}% down. Arrow keys move it; Shift moves it 10.`);
     }
@@ -1648,7 +1675,6 @@
       box.innerHTML = `<span class="art bg"></span><span class="art photo"></span><span class="art pattern"></span><span class="art overlay"></span>`
         + `<span class="bounds" style="left: ${left}px; top: ${top}px; width: ${place.width * scale}px; height: ${place.height * scale}px"></span>`
         + `<span class="guide v${x === 50 ? " on" : ""}"></span><span class="guide h${y === 50 ? " on" : ""}"></span>`
-        + `<span class="hair v" style="left: ${x}%"></span><span class="hair h" style="top: ${y}%"></span>`
         + `<span class="dot" style="left: ${x}%; top: ${y}%"></span>`;
       paintLayers(box, scale, upto);
       box.setAttribute("aria-label", `${name} position, ${x}% across and ${y}% down. Arrow keys move it; Shift moves it 10. Double-click centers it.`);
@@ -1691,7 +1717,9 @@
   // ---- Pattern ----
   const patternColor = colorField(byId("pattern-color"), "#ffffff");
   const PATTERNS = [["grid", "Grid"], ["dots", "Dots"], ["diagonal", "Diagonal"], ["lines", "Lines"],
-                    ["checker", "Checker"], ["crosshatch", "Crosshatch"], ["waves", "Waves"], ["plus", "Plus"]];
+                    ["checker", "Checker"], ["crosshatch", "Crosshatch"], ["waves", "Waves"], ["plus", "Plus"],
+                    ["rings", "Rings"], ["spiral", "Spiral"]];
+  const FIELD_PATTERNS = ["rings", "spiral"];  // not tiled: one picture of the whole screen
   PATTERNS.forEach(([name, label]) => {
     const button = Object.assign(document.createElement("button"), {type: "button"});
     button.dataset.kind = name;
@@ -1704,9 +1732,17 @@
     });
     byId("patterns").append(button);
   });
+  const patternsEnd = () => {
+    const row = byId("patterns");
+    row.classList.toggle("at-end", row.scrollLeft + row.clientWidth >= row.scrollWidth - 2);
+  };
+  byId("patterns").addEventListener("scroll", patternsEnd, {passive: true});
+  addEventListener("resize", patternsEnd);
   function drawPatternSwatches() {
+    patternsEnd();
     byId("patterns").querySelectorAll("button").forEach(button => {
-      const tile = patternTile(button.dataset.kind, 12, patternColor.value);
+      const kind = button.dataset.kind;
+      const tile = FIELD_PATTERNS.includes(kind) ? patternField(kind, 6, patternColor.value, 0, 72, 54) : patternTile(kind, 12, patternColor.value);
       button.firstChild.style.backgroundImage = `url("${tile.url}")`;
       button.firstChild.style.backgroundSize = `${tile.width}px ${tile.height}px`;
     });
@@ -1731,7 +1767,7 @@
       get: () => pattern.opacity, set: value => { pattern.opacity = value; update(); }}),
     numField(byId("pattern-size"), {label: "Size", unit: "px", min: 8, max: 64, speed: 0.25,
       get: () => pattern.size, set: value => { pattern.size = value; update(); }}),
-    numField(byId("pattern-rotation"), {label: "Turn", unit: "°", min: 0, max: 180, speed: 0.5,
+    numField(byId("pattern-rotation"), {label: "Angle", unit: "°", min: -180, max: 180, speed: 0.5,
       get: () => pattern.rotation, set: value => { pattern.rotation = value; update(); }}),
   ];
 
@@ -2304,7 +2340,7 @@
       if (PATTERNS.some(([name]) => name === p.kind)) pattern.kind = p.kind;
       if (inRange(p.opacity, 0, 100)) pattern.opacity = Math.round(p.opacity);
       if (inRange(p.size, 8, 64)) pattern.size = Math.round(p.size);
-      pattern.rotation = inRange(p.rotation, 0, 180) ? Math.round(p.rotation) : 0;
+      pattern.rotation = inRange(p.rotation, -180, 180) ? Math.round(p.rotation) : 0;
       if (hexColor(p.color)) patternColor.value = p.color;
     }
     const o = saved.overlay;
