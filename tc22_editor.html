@@ -189,6 +189,7 @@
   .lib-name { min-width: 0; overflow: hidden; color: #bfccd7; font-size: 12px; text-align: center;
               text-overflow: ellipsis; white-space: nowrap; cursor: default; }
   .lib-card.active .lib-name { color: #eef3f8; }
+  .lib-card.draft .lib-name { color: #e6c07a; font-style: italic; }
   .lib-name input { width: 100%; padding: 1px 4px; border: 1px solid #9de8fa; border-radius: 4px; outline: 0;
                     background: #0f1720; color: #eef3f8; font: inherit; text-align: center; }
   .lib-del { position: absolute; top: 4px; right: 4px; min-width: 22px; height: 22px; padding: 0; border: 0;
@@ -1789,7 +1790,7 @@
   function viewSettings() {
     return {
       tab: currentState,
-      activeTheme: defaultTheme && activeTheme.snapshot === themeSnapshot() ? activeTheme.id : null,
+      activeTheme: defaultTheme ? activeTheme : null,
       selectedStop: stops.indexOf(selectedStop),
       pickerOpen: !byId("stop-pop").hidden && popStop === selectedStop,
       panelScroll: Math.round(document.querySelector("aside").scrollTop),
@@ -1845,7 +1846,6 @@
   // Each card's picture is the Work screen as the firmware draws that theme, rendered when
   // the editor is otherwise idle and kept per firmware version. Stored in IndexedDB.
   const THEME_PRESETS = [
-    ["Original", {}],
     ["Midnight", {colors: {work: "#f4f7ff", sleep: "#9fb8ff", shutdown: "#7fd1ff", info: "#c9d4ea"},
       background: "color", fill: "linear", angle: 180, stops: [{color: "#1b2f5e", position: 0}, {color: "#05070d", position: 100}]}],
     ["Ember", {colors: {work: "#ffe6c7", sleep: "#ffb35c", shutdown: "#ff8a5c", info: "#ffd9a8"},
@@ -1865,6 +1865,7 @@
     ["Paper", {colors: {work: "#2b2118", sleep: "#5b4a36", shutdown: "#8a2f1d", info: "#4a3f33"},
       background: "color", fill: "solid", solid: "#ece3d0",
       pattern: {on: true, kind: "diagonal", opacity: 10, size: 12, color: "#8a7a5c"}}],
+    ["Original", {}, "preset-original"],  // the firmware's own theme, always last
   ];
   const library = {items: [], loaded: null};
   let defaultTheme = null;  // the firmware's own theme, which every theme starts from
@@ -1876,9 +1877,12 @@
     library.loaded ??= imageStore("readonly", store => store.get("library")).catch(() => null).then(stored => {
       if (Array.isArray(stored?.items)) library.items = stored.items;
       else {  // first run: start with the presets
-        library.items = THEME_PRESETS.map(([name, theme], index) => ({...newEntry(name, theme), id: `preset-${index}`}));
-        saveLibrary();
+        library.items = THEME_PRESETS.map(([name, theme, id], index) => ({...newEntry(name, theme), id: id || `preset-${index}`}));
       }
+      // The firmware's own theme sits at the end (libraries started before kept it first).
+      const original = library.items.findIndex(item => item.id === "preset-original" || (item.id === "preset-0" && item.name === "Original"));
+      if (original >= 0) library.items.push(...library.items.splice(original, 1));
+      saveLibrary();
     });
     return library.loaded;
   }
@@ -1905,8 +1909,27 @@
     });
   }
 
+  // Before another theme replaces the current one, keep the current one if it isn't in the
+  // library as it is: as a draft card ("Midnight (edited)"), or by updating the draft it came from.
+  function keepUnsaved() {
+    const snapshot = themeSnapshot();
+    if (activeTheme.snapshot === snapshot) return null;  // an unchanged library theme
+    if (snapshot === JSON.stringify([defaultTheme, 0, 0])) return null;  // the untouched firmware theme
+    const base = library.items.find(item => item.id === activeTheme.id);
+    if (base?.draft) {
+      Object.assign(base, {theme: themeSettings(), pictures: currentPictures(), thumb: null});
+      library.items.unshift(...library.items.splice(library.items.indexOf(base), 1));
+    } else {
+      library.items.unshift({...newEntry(base ? `${base.name} (edited)` : "Unsaved edits", themeSettings(), currentPictures()), draft: true});
+    }
+    saveLibrary();
+    return library.items[0];
+  }
+
   async function useTheme(item) {
     if (!defaultTheme) return;
+    const kept = keepUnsaved();
+    if (kept) { drawLibrary(); byId("library").scrollLeft = 0; schedule(); }
     closePicker();
     const theme = item.theme || {};
     applySettings({...defaultTheme, ...theme, colors: {...defaultTheme.colors, ...theme.colors}});
@@ -2005,7 +2028,7 @@
     row.append(add);
     for (const item of library.items) {
       const card = document.createElement("div");
-      card.className = "lib-card";
+      card.className = item.draft ? "lib-card draft" : "lib-card";
       card.dataset.id = item.id;
       card.setAttribute("role", "listitem");
       card.innerHTML = `<button type="button" class="lib-apply"></button><span class="lib-name"></span>`
@@ -2016,7 +2039,8 @@
       if (item.thumb?.version === firmwareVersion && item.thumb.url) apply.style.backgroundImage = `url("${item.thumb.url}")`;
       else if (item.thumb?.version !== firmwareVersion) apply.classList.add("pending");
       name.textContent = item.name;
-      name.title = `${item.name} — double-click to rename`;
+      name.title = item.draft ? `${item.name}: kept for you when you switched themes. Double-click to name it.`
+        : `${item.name}: double-click to rename`;
       remove.title = remove.ariaLabel = `Delete ${item.name}`;
       apply.addEventListener("click", () => { disarm(); useTheme(item); });
       name.addEventListener("dblclick", () => rename(card, item));
@@ -2055,7 +2079,7 @@
       done = true;
       renaming = false;
       const name = input.value.trim();
-      if (keep && name) { item.name = name; saveLibrary(); }
+      if (keep && name) { item.name = name; delete item.draft; saveLibrary(); }
       drawLibrary();
     };
     input.addEventListener("keydown", event => {
@@ -2552,7 +2576,8 @@
       defaultTheme = themeSettings();
       const saved = await restoreState();
       await loadLibrary();
-      if (library.items.some(item => item.id === saved?.activeTheme)) activeTheme = {id: saved.activeTheme, snapshot: themeSnapshot()};
+      const was = saved?.activeTheme;
+      if (library.items.some(item => item.id === was?.id) && typeof was.snapshot === "string") activeTheme = {id: was.id, snapshot: was.snapshot};
       drawLibrary();
       showKind();
       showPattern();
