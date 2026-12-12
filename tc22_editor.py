@@ -594,8 +594,12 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
     template = Path(__file__).with_suffix(".html").read_bytes()
     favicon_path = Path(__file__).with_name("icons") / "tc22-firmware-tool.ico"
     favicon = favicon_path.read_bytes() if favicon_path.is_file() else None
-    station_path = Path(__file__).with_name("tc22_station.webp")
-    station_picture = station_path.read_bytes() if station_path.is_file() else None
+    # The station pictures framing the preview: plain, and with its cable while one is plugged in.
+    pictures = {
+        f"/{name.removeprefix('tc22_').replace('_', '-')}": path.read_bytes()
+        for name in ("tc22_station.webp", "tc22_station_cord.webp")
+        if (path := Path(__file__).with_name(name)).is_file()
+    }
     # The emulator isn't safe to run on two threads at once, and the browser asks for
     # several screens in a row.
     render_lock = threading.Lock()
@@ -653,8 +657,8 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
                 self.reply(200, "text/html; charset=utf-8", template)
             elif self.path == "/favicon.ico" and favicon:
                 self.reply(200, "image/x-icon", favicon)
-            elif self.path == "/station.webp" and station_picture:
-                self.reply(200, "image/webp", station_picture)
+            elif self.path in pictures:
+                self.reply(200, "image/webp", pictures[self.path])
             elif self.path == "/background.png" and current["firmware"]:
                 pixels = current["firmware"].base[IMAGE_OFFSET:IMAGE_END]
                 self.reply(200, "image/png", base64.b64decode(png_data(pixels)))

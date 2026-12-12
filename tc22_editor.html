@@ -87,12 +87,15 @@
   .chip.problem::before { background: #ffb347; }
 
   /* The station render frames the live screen; its knob steps through the screens. */
-  .stage { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  .stage { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
            padding: 16px; border: 1px solid #222b35; border-radius: 14px; background: radial-gradient(ellipse at 50% 45%, #1d2631, #0c1014 72%); }
   .station-art { position: relative; width: 640px; max-width: 100%; aspect-ratio: 1600 / 891; flex: none; }
   .station-art > .screen { position: absolute; left: 11.9%; top: 21.62%; width: 46.83%; height: 63.53%; }
   .station-art > img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
                        filter: drop-shadow(0 30px 40px rgb(0 0 0 / 55%)); }
+  /* With a station plugged in, the picture with its cable; the cable fades out below. */
+  .station-art > img.cord { height: auto; bottom: auto;
+                            -webkit-mask-image: linear-gradient(#000 80%, #0000); mask-image: linear-gradient(#000 80%, #0000); }
   .knob { position: absolute; left: 73.5%; top: 36%; width: 17%; height: 30.5%; border-radius: 50%; border: 0; padding: 0;
           background: none; cursor: pointer; }
   .knob:focus-visible { outline: 2px solid #9de8fa; outline-offset: 4px; }
@@ -141,12 +144,20 @@
   .seg button:hover { color: #eef3f8; }
   .seg [aria-selected="true"] { background: #2a3442; color: #eef3f8; font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 40%); }
   .seg button:focus-visible { outline: 2px solid #9de8fa; outline-offset: 1px; }
-  .file-row { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; min-width: 0; }
-  .file-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #93a1ae; }
-  .file-button { position: relative; flex: none; }
-  .file-button input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-  .file-button:focus-within { outline: 2px solid #9de8fa; outline-offset: 2px; }
-  #clear { font-size: 18px; }
+  /* Photo: a card showing the picture in use; click it or drop a picture on it. */
+  .photo-card { display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 10px; cursor: pointer;
+                border: 1px dashed #3a4654; border-radius: 10px; background: #11161c; transition: border-color 120ms, background 120ms; }
+  .photo-card:hover, .photo-card.over { border-color: #9de8fa; background: #17212b; }
+  .photo-card:focus-within { outline: 2px solid #9de8fa; outline-offset: 2px; }
+  .photo-card input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .photo-card .thumb { flex: none; width: 72px; aspect-ratio: 4 / 3; border-radius: 6px; background: #000;
+                       box-shadow: 0 0 0 1px rgb(255 255 255 / 10%); }
+  .photo-card .text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .photo-card strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .photo-card small { color: #93a1ae; font-size: 12px; }
+  .photo-card svg { flex: none; }
+  #clear { margin: 6px 0 0 -6px; font-size: 13px; }
+  #mode-label { margin-top: 14px; }
   /* Color line: circles on a bar. Click the bar to add one, drag to move, drag one off the bar to remove it. */
   .stops-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; }
   .stops-head .label { margin: 0; }
@@ -174,6 +185,9 @@
   .pop-row { display: flex; align-items: center; gap: 8px; }
   .pop-swatch { width: 24px; height: 24px; border-radius: 4px; border: 1px solid #607081; flex: none; }
   .hex { width: 6.5em; min-width: 0; font: 13px ui-monospace, monospace; padding: 4px 5px; }
+  /* Solid: the same picker, open in the panel and full width. */
+  .solid-picker .sv { height: 190px; }
+  .solid-picker .pop-row span:last-child { color: #93a1ae; }
   .pop-row button { margin: 0 0 0 auto; padding: 5px 11px; font-size: 13px; }
   /* Picker: 4:3 like the screen. Radial: the center, with crosshairs that snap to the middle.
      Linear: the angle, on a dial that snaps to every 45°. */
@@ -323,7 +337,8 @@
           <img id="preview" class="frame" alt="Emulated TC22 display" width="320" height="240" hidden>
           <div class="busy" aria-hidden="true"><div class="spinner"></div></div>
         </div>
-        <img src="/station.webp" alt="">
+        <img src="/station.webp" alt="" id="station-plain">
+        <img src="/station-cord.webp" alt="" id="station-cord" class="cord" hidden>
         <button class="knob" id="knob" type="button" aria-label="Show the next screen"></button>
       </div>
       <p class="hint">Click the knob or a screen below to see each one</p>
@@ -345,12 +360,14 @@
         <button type="button" role="tab" data-kind="radial">Radial</button>
       </div>
       <div id="photo-options">
-        <div class="file-row">
-          <label class="secondary file-button">Choose photo…<input id="upload" type="file" accept="image/*"></label>
-          <span id="image-name" class="name">Firmware picture</span>
-          <button id="clear" type="button" class="icon" aria-label="Back to the firmware's own picture"
-                  data-tip="Back to the firmware's own picture" disabled>×</button>
-        </div>
+        <label class="photo-card" id="photo-card">
+          <span class="thumb" id="photo-thumb"></span>
+          <span class="text"><strong id="image-name">Firmware picture</strong>
+            <small>Click to choose a picture, or drop one here. Scaled to 320 × 240.</small></span>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#93a1ae" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+          <input id="upload" type="file" accept="image/*">
+        </label>
+        <button id="clear" type="button" class="quiet" hidden>Use the firmware's own picture</button>
         <label class="label" for="mode" id="mode-label">Sizing</label>
         <select id="mode">
           <option value="fit">Fit — whole image, black bars if needed</option>
@@ -358,10 +375,14 @@
           <option value="stretch">Stretch — exact size, may distort</option>
         </select>
       </div>
-      <div class="color" id="solid-row">
-        <button id="solid" type="button" class="color-field" aria-label="Background color" aria-haspopup="dialog" aria-expanded="false"><span></span></button>
-        <span>Background color</span>
-        <code></code>
+      <div class="solid-picker" id="solid-row" role="group" aria-label="Background color">
+        <div class="sv" aria-label="Saturation and brightness"><div class="sv-knob"></div></div>
+        <input class="hue" type="range" min="0" max="359" step="1" aria-label="Hue">
+        <div class="pop-row">
+          <span class="pop-swatch"></span>
+          <input class="hex" maxlength="7" spellcheck="false" aria-label="Background color, hex">
+          <span>Background color</span>
+        </div>
       </div>
       <div id="gradient-options">
         <div class="stops-head">
@@ -474,8 +495,7 @@
     button.addEventListener("click", () => popField === button ? closePicker() : openFieldPicker(button));
     return button;
   }
-  const solid = colorField(byId("solid"), "#000000");
-  solid.value = solid.value;  // fill in its hex label
+  const solid = {value: "#000000"};  // drawn by solidPicker below
 
   function status(text) {
     byId("message").textContent = text;
@@ -540,7 +560,9 @@
   }
   function backgroundCss() {
     if (kind === "solid") return solid.value;
-    if (kind !== "photo") return gradientCss();
+    return kind === "photo" ? photoCss() : gradientCss();
+  }
+  function photoCss() {
     const url = image ? photoURL : stockURL;
     if (!url) return "#000";
     const size = image ? {fit: "contain", fill: "cover", stretch: "100% 100%"}[byId("mode").value] : "100% 100%";
@@ -604,6 +626,7 @@
       preview.alt = `${stateNames[currentState]} screen, as the firmware draws it`;
     }
     screen.classList.toggle("loading", !current && !layers[currentState]?.url);
+    byId("photo-thumb").style.background = photoCss();
     byId("states").querySelectorAll(".screen").forEach((thumb, index) => paintScreen(thumb, index));
   }
 
@@ -761,11 +784,10 @@
     photoURL = image ? blobURL(image, imageType) : null;
   }
 
-  upload.addEventListener("change", async () => {
+  upload.addEventListener("change", () => usePhoto(upload.files[0]));
+  async function usePhoto(file) {
     const request = ++uploadRequest;
-    const file = upload.files[0];
     if (!file) return;
-    byId("clear").disabled = false;
     loadingImage = true;
     update();
     try {
@@ -786,7 +808,7 @@
       showImageName();
       status(error.message);
     }
-  });
+  }
   function clearImage() {
     ++uploadRequest;
     loadingImage = false;
@@ -801,7 +823,7 @@
     byId("image-name").textContent = image ? imageName || "Your picture" : "Firmware picture";
     byId("mode").hidden = byId("mode-label").hidden = !image;  // sizing only applies to your own picture
     byId("image-name").title = byId("image-name").textContent;
-    byId("clear").disabled = !image;
+    byId("clear").hidden = !image;
   }
   byId("clear").addEventListener("click", () => {
     clearImage();
@@ -819,6 +841,7 @@
     });
     byId("photo-options").hidden = kind !== "photo";
     byId("solid-row").hidden = kind !== "solid";
+    solidPicker.draw(true);
     byId("gradient-options").hidden = kind !== "linear" && kind !== "radial";
     byId("picker-label").textContent = kind === "linear" ? "Angle" : "Center";
     drawStops();
@@ -1091,6 +1114,54 @@
       (field || markerFor.get(stop))?.focus();
     }
   });
+
+  // The solid background's picker: the same controls as the popup, always open.
+  const solidPicker = (() => {
+    const root = byId("solid-row");
+    const sv = root.querySelector(".sv"), knob = sv.firstElementChild;
+    const hue = root.querySelector(".hue"), hex = root.querySelector(".hex"), swatch = root.querySelector(".pop-swatch");
+    let hsv = [0, 0, 0];
+    function draw(fromValue = false) {
+      if (fromValue) hsv = hexToHsv(solid.value);
+      sv.style.setProperty("--hue", hsv[0]);
+      knob.style.left = `${hsv[1] * 100}%`;
+      knob.style.top = `${(1 - hsv[2]) * 100}%`;
+      hue.value = Math.round(hsv[0]);
+      swatch.style.background = solid.value;
+      if (document.activeElement !== hex) hex.value = solid.value;
+    }
+    const apply = () => { solid.value = hsvToHex(hsv); draw(); update(); };
+    sv.addEventListener("pointerdown", event => {
+      event.preventDefault();
+      sv.setPointerCapture(event.pointerId);
+      const pick = e => {
+        const box = sv.getBoundingClientRect();
+        hsv[1] = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
+        hsv[2] = 1 - Math.min(1, Math.max(0, (e.clientY - box.top) / box.height));
+        apply();
+      };
+      const end = () => {
+        sv.removeEventListener("pointermove", pick);
+        sv.removeEventListener("pointerup", end);
+        sv.removeEventListener("pointercancel", end);
+      };
+      pick(event);
+      sv.addEventListener("pointermove", pick);
+      sv.addEventListener("pointerup", end);
+      sv.addEventListener("pointercancel", end);
+    });
+    hue.addEventListener("input", () => { hsv[0] = Number(hue.value); apply(); });
+    hex.addEventListener("input", () => {
+      const text = hex.value.trim();
+      const value = (text.startsWith("#") ? text : `#${text}`).toLowerCase();
+      if (!/^#[0-9a-f]{6}$/.test(value)) return;
+      solid.value = value;
+      draw(true);
+      update();
+    });
+    hex.addEventListener("blur", () => { hex.value = solid.value; });
+    return {draw};
+  })();
 
   // ---- Center (radial) or angle (linear) picker ----
   const picker = byId("picker");
@@ -1470,21 +1541,30 @@
   byId("firmware-file").addEventListener("change", event => chooseFirmware(event.target.files[0]));
   // Files dropped anywhere: on the drop screen, or onto the editor to switch firmware.
   // Always handled here, so a stray drop never navigates away from the editor.
-  const dropTarget = () => byId("drop-view").hidden ? byId("firmware-bar") : byId("dropzone");
+  // In the editor a picture becomes the background photo; anything else is taken as firmware.
+  const isPicture = event => /^image\//.test(event.dataTransfer.items?.[0]?.type || "");
+  const dropTargets = ["firmware-bar", "photo-card", "dropzone"];
+  function dropTarget(event) {
+    if (!byId("drop-view").hidden) return byId("dropzone");
+    return byId(isPicture(event) ? "photo-card" : "firmware-bar");
+  }
   addEventListener("dragover", event => {
     event.preventDefault();
-    if (event.dataTransfer.types.includes("Files")) dropTarget().classList.add("over");
+    if (!event.dataTransfer.types.includes("Files")) return;
+    dropTargets.forEach(id => byId(id).classList.remove("over"));
+    dropTarget(event).classList.add("over");
   });
   addEventListener("dragleave", event => {
-    if (!event.relatedTarget) dropTarget().classList.remove("over");
+    if (!event.relatedTarget) dropTargets.forEach(id => byId(id).classList.remove("over"));
   });
   addEventListener("drop", event => {
     event.preventDefault();
-    dropTarget().classList.remove("over");
+    dropTargets.forEach(id => byId(id).classList.remove("over"));
     const file = event.dataTransfer.files[0];
     if (!file || !byId("loading").hidden) return;
     if (!byId("drop-view").hidden) chooseFirmware(file);
     else if (isFirmware(file.name)) { showDrop(true); chooseFirmware(file); }
+    else if (/^image\//.test(file.type)) { selectKind("photo"); usePhoto(file); }
   });
   byId("change-firmware").addEventListener("click", () => showDrop(true));
   byId("cancel-change").addEventListener("click", () => {
@@ -1565,6 +1645,10 @@
       parts.unshift(spinner);
     }
     line.replaceChildren(...parts);
+    // A station that's plugged in shows with its cable.
+    const plugged = ["connected", "waiting", "problem"].includes(kind);
+    byId("station-cord").hidden = !plugged;
+    byId("station-plain").hidden = plugged;
     // The header keeps a short version in view.
     const chip = byId("station-chip");
     chip.className = `chip ${kind === "waiting" ? "" : kind}`;
