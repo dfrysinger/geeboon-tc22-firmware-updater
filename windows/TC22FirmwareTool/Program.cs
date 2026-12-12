@@ -15,7 +15,7 @@ internal static class Program
         {
             MessageBox.Show(
                 error.Message,
-                "TC22 Firmware Tool",
+                "Unofficial TC22 Firmware Tool",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
         }

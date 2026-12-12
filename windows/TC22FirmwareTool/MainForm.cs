@@ -26,7 +26,7 @@ internal sealed class MainForm : Form
 
     public MainForm(string projectDirectory)
     {
-        Text = "TC22 Firmware Tool";
+        Text = "Unofficial TC22 Firmware Tool";
         using (var icon = typeof(MainForm).Assembly.GetManifestResourceStream("tc22-firmware-tool.ico"))
         {
             if (icon is not null)
@@ -213,7 +213,7 @@ internal sealed class MainForm : Form
     private const string LoadingPage = """
         <!doctype html>
         <meta charset="utf-8">
-        <title>TC22 Firmware Tool</title>
+        <title>Unofficial TC22 Firmware Tool</title>
         <style>
           :root { color-scheme: dark; font:16px "Segoe UI", system-ui; background:#11151a; color:#eef3f8; }
           body { margin:0; }

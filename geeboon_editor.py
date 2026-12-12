@@ -483,8 +483,8 @@ def send_to_station(package, progress=lambda stage, done, total: None):
         error = "the station isn't connected. Plug it in and wait for USB ON, then send again."
     elif sys.platform == "darwin" and "Operation not permitted" in error and "/dev/rdisk" in error:
         # Privacy protection refuses the removable disk unless the app the editor runs
-        # in has Full Disk Access: the TC22 Firmware Tool app, or Terminal for the launcher.
-        app = "TC22 Firmware Tool" if os.environ.get("__CFBundleIdentifier") == "io.github.dfrysinger.tc22-firmware-tool" else "Terminal"
+        # in has Full Disk Access: the Unofficial TC22 Firmware Tool app, or Terminal for the launcher.
+        app = "Unofficial TC22 Firmware Tool" if os.environ.get("__CFBundleIdentifier") == "io.github.dfrysinger.tc22-firmware-tool" else "Terminal"
         return {"ok": False, "permission": True, "error": (
             f"macOS blocked access to the station. Nothing was sent. In System Settings → "
             f"Privacy & Security → Full Disk Access, turn on {app}, then quit and reopen {app} "

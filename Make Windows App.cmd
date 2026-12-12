@@ -10,8 +10,8 @@ if errorlevel 1 (
   exit /b 1
 )
 
-set "OUTPUT=%CD%\TC22 Firmware Tool"
-echo Building TC22 Firmware Tool...
+set "OUTPUT=%CD%\Unofficial TC22 Firmware Tool"
+echo Building Unofficial TC22 Firmware Tool...
 dotnet publish "windows\TC22FirmwareTool\TC22FirmwareTool.csproj" ^
   --configuration Release ^
   --runtime win-x64 ^
@@ -25,6 +25,6 @@ if errorlevel 1 (
 )
 
 echo.
-echo Built: %OUTPUT%\TC22 Firmware Tool.exe
-start "" explorer.exe /select,"%OUTPUT%\TC22 Firmware Tool.exe"
+echo Built: %OUTPUT%\Unofficial TC22 Firmware Tool.exe
+start "" explorer.exe /select,"%OUTPUT%\Unofficial TC22 Firmware Tool.exe"
 popd

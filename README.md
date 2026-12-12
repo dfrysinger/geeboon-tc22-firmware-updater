@@ -1,6 +1,6 @@
-# Geeboon TC22 Firmware Updater and Theme Customizer
+# Unofficial TC22 Firmware Tool
 
-Build custom Geeboon `.gbn` themes and update a TC22 from macOS, Linux, or Windows. Themes can change the 320 × 240 background and the work, sleep, shutdown, and information text colors. (The theme file has a fifth "warning" color slot, but no known firmware draws with it.)
+Build custom Geeboon `.gbn` themes and update a Geeboon TC22 from macOS, Linux, or Windows. This is a community tool, not made or supported by Geeboon. Themes can change the 320 × 240 background and the work, sleep, shutdown, and information text colors. (The theme file has a fifth "warning" color slot, but no known firmware draws with it.)
 
 | Tool | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -14,9 +14,9 @@ The Windows File Explorer transfer was also verified on the same station, using 
 ## Quick start (macOS)
 
 1. Download stock firmware (see [Requirements](#requirements)). There is no need to unzip it.
-2. Double-click **`Make Mac App.command`** once. It builds **TC22 Firmware Tool.app** in this folder on your own Mac, so there is nothing to download or trust. It needs Apple's Command Line Tools (`xcode-select --install`). If macOS blocks the script, Control-click it and choose **Open**. (Built it before the app had an icon? Run it again to pick the icon up.)
-3. In System Settings → Privacy & Security → **Full Disk Access**, click **+**, choose **TC22 Firmware Tool**, and turn it on. macOS only lets an app write straight to a USB disk with this permission, even after you enter your password. Updating the project with `git pull` keeps the permission; rebuilding the app or moving the folder needs it granted again.
-4. Open **TC22 Firmware Tool**. The first launch sets up Python (a minute or two, with a progress bar), then shows **Drop the firmware here**.
+2. Double-click **`Make Mac App.command`** once. It builds **Unofficial TC22 Firmware Tool.app** in this folder on your own Mac, so there is nothing to download or trust. It needs Apple's Command Line Tools (`xcode-select --install`). If macOS blocks the script, Control-click it and choose **Open**. (Built it before the app had an icon? Run it again to pick the icon up.)
+3. In System Settings → Privacy & Security → **Full Disk Access**, click **+**, choose **Unofficial TC22 Firmware Tool**, and turn it on. macOS only lets an app write straight to a USB disk with this permission, even after you enter your password. Updating the project with `git pull` keeps the permission; rebuilding the app or moving the folder needs it granted again.
+4. Open **Unofficial TC22 Firmware Tool**. The first launch sets up Python (a minute or two, with a progress bar), then shows **Drop the firmware here**.
 5. Drop the firmware zip as you downloaded it, the `.bin` inside it, or a `.gbn` theme. The editor checks it and opens the customizer, with a live preview drawn by that firmware's own renderer. Customizing is optional.
 6. Plug the station's front USB-C port into the Mac and wait for `USB ON`. **Send to station** lights up once exactly one station is ready. Click it; the button shows each step, and macOS asks for your password before writing. **Save file** writes the `.gbn` instead, for Windows or later.
 7. Watch the station's screen; the Mac only delivers the file:
@@ -32,8 +32,8 @@ Quit the app to stop the editor. It reopens the last firmware you chose. Without
 
 ## Quick start (Windows)
 
-1. Download **TC22 Firmware Tool for Windows.zip**, right-click it, and choose **Extract All**. Open the extracted folder rather than running the app inside the zip.
-2. Open **TC22 Firmware Tool.exe**. The download contains only the app plus a **Support** folder; the files inside Support are internal and do not need to be opened. Windows may show **Windows protected your PC** because the app is not yet code-signed; choose **More info → Run anyway** only if you downloaded it from this repository.
+1. Download **Unofficial TC22 Firmware Tool for Windows.zip**, right-click it, and choose **Extract All**. Open the extracted folder rather than running the app inside the zip.
+2. Open **Unofficial TC22 Firmware Tool.exe**. The download contains only the app plus a **Support** folder; the files inside Support are internal and do not need to be opened. Windows may show **Windows protected your PC** because the app is not yet code-signed; choose **More info → Run anyway** only if you downloaded it from this repository.
 3. The first launch creates a private Python environment inside Support and installs the editor packages, so it can take a minute. Keep the loading window open.
 4. Load a firmware zip, `.bin`, or `.gbn`, then customize, save, or send it exactly as described in the macOS steps above. **Send to station** keeps the app at normal user rights and asks for administrator permission only for the raw-device write.
 5. Close the app to stop its private editor server.
@@ -42,7 +42,7 @@ To build the downloadable zip from a source checkout, double-click **`Make Windo
 
 The Windows app, direct raw-sector transfer, native file picker and Save As flow, startup-error display, and process cleanup were tested on this Windows machine. The raw transfer completed on a real TC22 with `UPDATA SUCCESS!`, a normal reboot, and the expected 1.31 theme.
 
-**Linux:** run `./tc22-firmware-tool.sh --install` once to add **TC22 Firmware Tool** to your applications menu, then open it from there. (Installed before the app had an icon? Run `--install` again.) The first run sets up Python in `.venv` (on Debian or Ubuntu this needs `sudo apt install python3-venv`); the editor then opens in your browser. Close its terminal window to quit.
+**Linux:** run `./tc22-firmware-tool.sh --install` once to add **Unofficial TC22 Firmware Tool** to your applications menu, then open it from there. (Installed before the app had an icon? Run `--install` again.) The first run sets up Python in `.venv` (on Debian or Ubuntu this needs `sudo apt install python3-venv`); the editor then opens in your browser. Close its terminal window to quit.
 
 The Linux editor finds the station by its USB identity, unmounts it, and writes the same sectors in the same order as macOS, straight to the device (`O_DIRECT`). Your desktop asks for your password (polkit). Without `pkexec`, save the file and run `sudo python3 geeboon_flash.py --write file.gbn`. This was tested on a real station from Debian 12 (Xfce, in a UTM virtual machine with the station passed through over USB).
 
@@ -166,7 +166,7 @@ The editor's **Send to station** writes the station's disk directly, replaying t
 
 To copy by hand instead (the hardware-proven path, needing no administrator rights):
 
-1. Open **TC22 Firmware Tool.exe** and load the stock firmware zip, `.bin`, or an existing `.gbn`. Use `Geeboon Theme Editor.cmd` if you need the browser fallback.
+1. Open **Unofficial TC22 Firmware Tool.exe** and load the stock firmware zip, `.bin`, or an existing `.gbn`. Use `Geeboon Theme Editor.cmd` if you need the browser fallback.
 2. Connect the station's front USB-C port and wait for `USB ON`.
 3. Use **Copy it by hand instead** when the editor offers it, or **Save file**. The editor's version validates the USB device, stages the generated `GEEBOON.GBN` locally, selects it in one File Explorer window, and opens the verified `GEEBOON-MSD` drive in another.
 4. Drag `GEEBOON.GBN` into the `GEEBOON-MSD` window. Do not reconnect or retry while the station is showing progress.
@@ -177,7 +177,7 @@ Start a fresh update session if the station drive already contains a `.bin` or `
 ## Troubleshooting and limits
 
 - **No `USB ON` or disk:** Try the station's front port and a known data-capable USB-A–to–USB-C cable. If update mode doesn't start, try with the station's mains switch off.
-- **`Operation not permitted` on `/dev/rdisk…`, even after entering your password:** macOS privacy protection. A program may open a removable disk directly only if the app it runs in has Full Disk Access: **TC22 Firmware Tool**, or Terminal (or your terminal app) when you use the `.command` launcher or `geeboon_flash.py`. Turn it on in System Settings → Privacy & Security → Full Disk Access, quit and reopen that app, and try again.
+- **`Operation not permitted` on `/dev/rdisk…`, even after entering your password:** macOS privacy protection. A program may open a removable disk directly only if the app it runs in has Full Disk Access: **Unofficial TC22 Firmware Tool**, or Terminal (or your terminal app) when you use the `.command` launcher or `geeboon_flash.py`. Turn it on in System Settings → Privacy & Security → Full Disk Access, quit and reopen that app, and try again.
 - **The Mac identifies the disk but refuses to write:** Read the error. The tool rejects unexpected devices, media geometry, dirty filesystem metadata, and unknown firmware hashes. Reconnect into a clean update session before a new attempt. Don't format the drive.
 - **A write fails or stops partway:** Check the station display. Leave it connected if it is showing progress. There is no automatic retry. If normal boot and USB update mode are available, the known Windows File Explorer stock transfer is an alternative. There is no tested recovery procedure here for a damaged bootloader.
 - **An ordinary Mac copy finishes but nothing happens:** This occurred in testing. The raw updater sends metadata and data in the order observed in successful Windows transfers. Do not copy or raw-write an `.img` to the station.

@@ -5,7 +5,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>TC22 Firmware Tool</AssemblyName>
+    <AssemblyName>Unofficial TC22 Firmware Tool</AssemblyName>
     <RootNamespace>TC22FirmwareTool</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\..\icons\tc22-firmware-tool.ico</ApplicationIcon>

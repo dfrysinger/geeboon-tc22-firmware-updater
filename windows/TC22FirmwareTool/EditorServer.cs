@@ -20,7 +20,7 @@ internal sealed class EditorServer : IDisposable
         _wrapperToken = Guid.NewGuid().ToString("N");
         _startInfo = () => CreateStartInfo(projectDirectory, port, _wrapperToken);
         _editorUri = new Uri($"http://127.0.0.1:{port}/");
-        _expectedPageText = "<title>TC22 Firmware Tool</title>";
+        _expectedPageText = "<title>Unofficial TC22 Firmware Tool</title>";
         _startupTimeout = TimeSpan.FromMinutes(5);
     }
 

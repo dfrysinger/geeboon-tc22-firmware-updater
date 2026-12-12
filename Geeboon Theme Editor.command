@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Double-click to open the TC22 Firmware Tool editor in your browser.
+# Double-click to open the Unofficial TC22 Firmware Tool editor in your browser.
 # The first run sets up a private Python environment (.venv) next to this file.
 cd "${0:A:h}" || exit 1
 

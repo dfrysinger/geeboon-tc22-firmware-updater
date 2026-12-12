@@ -31,7 +31,7 @@ public sealed class WrapperTests
         using var directory = new TemporaryDirectory();
         File.WriteAllText(Path.Combine(directory.Path, "geeboon_editor.py"), "");
         File.WriteAllText(Path.Combine(directory.Path, "Geeboon Theme Editor.cmd"), "");
-        var app = Directory.CreateDirectory(Path.Combine(directory.Path, "TC22 Firmware Tool"));
+        var app = Directory.CreateDirectory(Path.Combine(directory.Path, "Unofficial TC22 Firmware Tool"));
 
         Assert.Equal(directory.Path, ProjectLocator.Find(app.FullName));
     }

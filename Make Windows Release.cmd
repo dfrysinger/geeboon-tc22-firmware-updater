@@ -10,12 +10,12 @@ if errorlevel 1 (
   exit /b 1
 )
 
-set "APP_OUTPUT=%CD%\TC22 Firmware Tool"
-set "RELEASE=%CD%\TC22 Firmware Tool for Windows"
+set "APP_OUTPUT=%CD%\Unofficial TC22 Firmware Tool"
+set "RELEASE=%CD%\Unofficial TC22 Firmware Tool for Windows"
 set "SUPPORT=%RELEASE%\Support"
-set "ZIP=%CD%\TC22 Firmware Tool for Windows.zip"
+set "ZIP=%CD%\Unofficial TC22 Firmware Tool for Windows.zip"
 
-echo Building TC22 Firmware Tool...
+echo Building Unofficial TC22 Firmware Tool...
 dotnet publish "windows\TC22FirmwareTool\TC22FirmwareTool.csproj" ^
   --configuration Release ^
   --runtime win-x64 ^
@@ -28,7 +28,7 @@ if exist "%RELEASE%" goto build_failed
 mkdir "%SUPPORT%"
 if errorlevel 1 goto build_failed
 
-copy /y "%APP_OUTPUT%\TC22 Firmware Tool.exe" "%RELEASE%\" >nul
+copy /y "%APP_OUTPUT%\Unofficial TC22 Firmware Tool.exe" "%RELEASE%\" >nul
 if errorlevel 1 goto build_failed
 for %%F in (
   "Geeboon Theme Editor.cmd"

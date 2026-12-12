@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TC22 Firmware Tool</title>
+<title>Unofficial TC22 Firmware Tool</title>
 <link rel="icon" href="/favicon.ico">
 <style>
   :root { color-scheme: dark; font: 16px system-ui; background: #11151a; color: #eef3f8; }
@@ -226,7 +226,7 @@
   #message:empty { display: none; }
   #message.error { color: #ffadad; }
   /* One column when narrow, preview first so edits show right above the controls. */
-  @media (max-width: 710px) { main { grid-template-columns: 1fr; } #preview-panel { order: -1; margin-bottom: 0; } }
+  @media (max-width: 710px) { main { grid-template-columns: 1fr; } #preview-panel { order: -1; margin-bottom: 0; position: static; } }
   /* Step 1: choose firmware. */
   /* The loaded firmware: one slim line above the editor. */
   .firmware-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; padding: 7px 8px 7px 14px;
@@ -298,8 +298,7 @@
     <strong>Drop the firmware here</strong>
     <span>or <u>choose a file</u></span>
     <small>The firmware zip as downloaded, the .bin inside it, or a theme (.gbn). Get firmware from
-      <a href="https://geeboon.com/en/sys-pd/63.html" target="_blank" rel="noopener">Geeboon's TC22 download page</a>
-      or the <a href="https://github.com/pwunkz14/Geeboon-HC24-TC22-TA305-HA310-firmware" target="_blank" rel="noopener">community firmware archive</a>.</small>
+      <a href="https://geeboon.com/en/sys-pd/63.html" target="_blank" rel="noopener">Geeboon's TC22 download page</a>.</small>
   </label>
   <div class="checking" id="checking" hidden><div class="spinner"></div><span>Checking the firmware… builds this editor
     hasn't seen before take up to 20 seconds.</span></div>

@@ -1,4 +1,4 @@
-// TC22 Firmware Tool: a small native window around the editor.
+// Unofficial TC22 Firmware Tool: a small native window around the editor.
 //
 // Built locally by "Make Mac App.command" (no downloaded binary, so no signing or
 // notarization). The app starts the editor (geeboon_editor.py) as its own child
@@ -11,7 +11,7 @@ import WebKit
 
 let port = 8765  // fixed, so the page's saved firmware and settings survive restarts
 let logURL = FileManager.default.homeDirectoryForCurrentUser
-    .appendingPathComponent("Library/Logs/TC22 Firmware Tool.log")
+    .appendingPathComponent("Library/Logs/Unofficial TC22 Firmware Tool.log")
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
     var window: NSWindow!
@@ -31,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 900),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
-        window.title = "TC22 Firmware Tool"
+        window.title = "Unofficial TC22 Firmware Tool"
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = NSColor(red: 0x11 / 255.0, green: 0x15 / 255.0, blue: 0x1a / 255.0, alpha: 1)
         window.contentView = webView
@@ -239,9 +239,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         let main = NSMenu()
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Hide TC22 Firmware Tool", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Hide Unofficial TC22 Firmware Tool", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit TC22 Firmware Tool", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit Unofficial TC22 Firmware Tool", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         main.addItem(appItem)
 
