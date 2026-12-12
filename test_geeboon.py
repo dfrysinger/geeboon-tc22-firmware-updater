@@ -956,6 +956,17 @@ class PatternTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             editor.apply_edits(self.base, self.edits(image=wide))
 
+    def test_firmware_picture_can_be_placed_like_a_photo(self):
+        stock = {"width": 320, "height": 240, "x": 50, "y": 50, "opacity": 100, "repeat": False}
+        base = bytearray(self.base)
+        base[editor.IMAGE_OFFSET:editor.IMAGE_END] = b"\xff" * (editor.IMAGE_END - editor.IMAGE_OFFSET)  # white
+        untouched, _ = editor.apply_edits(base, self.edits(photo=stock))
+        plain, _ = editor.apply_edits(base, self.edits())
+        self.assertEqual(untouched, plain)
+        shrunk, _ = editor.apply_edits(base, self.edits(photo={**stock, "width": 160, "height": 120}))
+        self.assertEqual(self.pixel(shrunk, 10, 10), 0)  # black around the smaller picture
+        self.assertEqual(self.pixel(shrunk, 160, 120), 0xFFFF)
+
     def test_bad_patterns_are_refused(self):
         for pattern in ({"kind": "plaid", "opacity": 50, "size": 16},
                         {"kind": "grid", "opacity": 150, "size": 16},

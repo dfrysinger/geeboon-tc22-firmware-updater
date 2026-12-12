@@ -135,7 +135,20 @@ def pattern_overlay(pattern):
 MAX_PLACED = 1280  # a picture can be drawn up to four times the screen's width
 
 
-def placed_picture(data, placement, what):
+def open_picture(data, what):
+    from PIL import Image, ImageOps
+
+    with Image.open(io.BytesIO(data)) as source:
+        if source.width * source.height > 20_000_000:
+            raise ValueError(f"use a {what} with at most 20 million pixels")
+        return ImageOps.exif_transpose(source).convert("RGBA")
+
+
+# The firmware's own picture, as it comes: the whole 320 x 240 screen.
+STOCK_PLACEMENT = {"width": 320, "height": 240, "x": 50, "y": 50, "opacity": 100, "repeat": False}
+
+
+def placed_picture(image, placement, what):
     """A picture sized to width x height, centered on x, y (percent of the screen), drawn once or
     repeated in both directions, with its opacity applied, as a full-screen RGBA layer.
 
@@ -152,12 +165,8 @@ def placed_picture(data, placement, what):
     repeat = placement.get("repeat", False)
     if type(repeat) is not bool:
         raise ValueError(f"{what} repeat must be true or false")
-    from PIL import Image, ImageOps
+    from PIL import Image
 
-    with Image.open(io.BytesIO(data)) as source:
-        if source.width * source.height > 20_000_000:
-            raise ValueError(f"use a {what} with at most 20 million pixels")
-        image = ImageOps.exif_transpose(source).convert("RGBA")
     tile = image.resize((width, height), Image.Resampling.LANCZOS)
     left = round(SIZE[0] * x / 100 - width / 2)
     top = round(SIZE[1] * y / 100 - height / 2)
@@ -180,7 +189,7 @@ def picture_overlay(overlay):
     data = base64.b64decode(overlay["image"], validate=True)
     if len(data) > MAX_OVERLAY_IMAGE:
         raise ValueError("use a smaller overlay picture")
-    return placed_picture(data, overlay, "overlay picture")
+    return placed_picture(open_picture(data, "overlay picture"), overlay, "overlay picture")
 
 
 def overlays(edits):
@@ -193,6 +202,15 @@ def overlays(edits):
     for layer in layers[1:]:
         combined.alpha_composite(layer)
     return combined
+
+
+def on_black(image, placement):
+    """A placed photo over black, which shows around it and through it when faded."""
+    from PIL import Image
+
+    screen = Image.new("RGBA", SIZE, "black")
+    screen.alpha_composite(placed_picture(image, placement, "photo"))
+    return screen.convert("RGB")
 
 
 def with_overlay(image, overlay):
@@ -331,13 +349,15 @@ def apply_edits(base, edits):
         data = base64.b64decode(encoded, validate=True)
         if len(data) > MAX_IMAGE:
             raise ValueError("use an image smaller than 8 MiB")
-        from PIL import Image
-
-        photo = Image.new("RGBA", SIZE, "black")  # what shows around and through the photo
-        photo.alpha_composite(placed_picture(data, edits.get("photo"), "photo"))
-        payload[IMAGE_OFFSET:IMAGE_END] = with_overlay(photo.convert("RGB"), overlay)
-    elif overlay is not None:  # the pattern over the firmware's own picture
-        payload[IMAGE_OFFSET:IMAGE_END] = with_overlay(decode_pixels(payload[IMAGE_OFFSET:IMAGE_END]), overlay)
+        payload[IMAGE_OFFSET:IMAGE_END] = with_overlay(on_black(open_picture(data, "photo"), edits.get("photo")), overlay)
+    else:  # the firmware's own picture, placed like a photo when it has been moved or resized
+        placement = edits.get("photo")
+        moved = placement is not None and placement != STOCK_PLACEMENT
+        if moved or overlay is not None:
+            stock = decode_pixels(payload[IMAGE_OFFSET:IMAGE_END])
+            if moved:
+                stock = on_black(stock.convert("RGBA"), placement)
+            payload[IMAGE_OFFSET:IMAGE_END] = with_overlay(stock, overlay)
     return payload, state
 
 

@@ -249,7 +249,9 @@
 
   /* One editor for any placed picture: the background photo and the overlay picture. */
   .image-edit { display: grid; gap: 10px; margin-top: 12px; }
-  .image-edit .presets { margin: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .image-edit .presets { margin: 0; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .image-edit .presets [data-preset="custom"] { cursor: default; color: #6f7d8a; }
+  .image-edit .presets [data-preset="custom"][aria-selected="true"] { color: #eef3f8; }
   .image-edit .body { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 12px; align-items: start; }
   .image-edit .fields { display: grid; grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr); gap: 8px 4px; align-items: center; }
   .image-edit .fields .wide { grid-column: 1 / -1; }
@@ -574,7 +576,7 @@
     return {
       colors: colors(),
       image: usePhotoKind && image ? image : null,
-      photo: usePhotoKind && image ? placed(photo) : null,
+      photo: usePhotoKind ? placed(photo) : null,
       backgroundFill: usePhotoKind ? null : backgroundFill(),
       pattern: patternSettings(),
       overlay: overlaySettings(),
@@ -601,7 +603,8 @@
   const layers = [];  // per screen: {key, url} of its text on black
   let frame = {revision: -1, state: -1, url: null};
   let checked = {revision: -1, ok: false};  // whether the server accepted the current settings
-  let photoImage = null, stockURL = null, overlayImage = null;  // {url, width, height, ratio} once loaded
+  let photoImage = null, stockURL = null, stockImage = null, overlayImage = null;  // {url, width, height, ratio} once loaded
+  const photoPicture = () => image ? photoImage : stockImage;  // the firmware's own picture until one is chosen
   let photoEditor = null, overlayEditor = null;
   let working = false, pumpTimer;
 
@@ -660,11 +663,8 @@
   }
   const HIDDEN = {backgroundImage: "none", opacity: 0};
   function photoLayerCss(scale) {
-    if (kind !== "photo") return HIDDEN;
-    if (image) return photoImage ? placedCss(photo, photoImage, scale) : HIDDEN;
-    if (!stockURL) return HIDDEN;
-    return {backgroundImage: `url("${stockURL}")`, backgroundSize: "100% 100%", backgroundPosition: "0 0",
-            backgroundRepeat: "no-repeat", opacity: 1};
+    const picture = kind === "photo" && photoPicture();
+    return picture ? placedCss(photo, picture, scale) : HIDDEN;
   }
   function overlayLayerCss(scale) {
     return overlay.on && overlayImage ? placedCss(overlay, overlayImage, scale) : HIDDEN;
@@ -916,6 +916,7 @@
     loadingImage = false;
     image = null;
     imageName = imageType = "";
+    Object.assign(photo, placement());  // the firmware's picture, whole screen
     upload.value = "";
     setPhotoURL();
     saveImage();
@@ -923,7 +924,7 @@
   }
   function showImageName() {
     byId("image-name").textContent = image ? imageName || "Your picture" : "Firmware picture";
-    byId("photo-edit").hidden = !photoImage;  // the firmware's own picture always fills the screen
+    byId("photo-edit").hidden = !photoPicture();
     byId("image-name").title = byId("image-name").textContent;
     byId("clear").hidden = !image;
   }
@@ -1360,14 +1361,21 @@
     numPop.hidden = true;
   }
   numPop.firstChild.addEventListener("input", () => openField?.apply(Number(numPop.firstChild.value), true));
-  numPop.addEventListener("pointerdown", event => event.preventDefault());  // keep focus in the field
+  // While the slider is held the field keeps its popup open; focus goes back to it after.
+  let holdingSlider = false;
+  numPop.addEventListener("pointerdown", () => { holdingSlider = true; });
+  addEventListener("pointerup", () => {
+    if (!holdingSlider) return;
+    holdingSlider = false;
+    openField?.root.querySelector("input").focus({preventScroll: true});
+  }, true);
   document.addEventListener("pointerdown", event => {
     if (openField && !openField.root.contains(event.target) && !numPop.contains(event.target)) closeNumPop();
   }, true);
   addEventListener("resize", closeNumPop);
   document.querySelector("aside").addEventListener("scroll", closeNumPop);
 
-  function numField(root, {label, unit = "", min, max, speed = 1, get, set}) {
+  function numField(root, {label, unit = "", min, max, speed = 1, slider = true, get, set}) {
     root.classList.add("num");
     root.innerHTML = `<span class="k"></span><input inputmode="numeric" spellcheck="false"><span class="u"></span>`;
     const [key, input, units] = root.children;
@@ -1388,6 +1396,7 @@
       },
     };
     function open() {
+      if (!slider) return;
       openField?.root.classList.remove("open");
       openField = field;
       root.classList.add("open");
@@ -1440,7 +1449,7 @@
     });
     input.addEventListener("blur", () => {
       field.apply(Number(input.value.replace(/[^0-9.-]/g, "")) || (input.value.trim() === "0" ? 0 : get()));
-      closeNumPop();
+      if (!holdingSlider) closeNumPop();
     });
     field.refresh();
     return field;
@@ -1475,6 +1484,7 @@
         <button type="button" data-preset="fit" title="Whole picture, centered">Fit</button>
         <button type="button" data-preset="fill" title="Cover the screen, cropping the edges">Fill</button>
         <button type="button" data-preset="stretch" title="Exactly 320 × 240, may distort">Stretch</button>
+        <button type="button" data-preset="custom" disabled title="Your own size and position; pick a preset to go back">Custom</button>
       </div>
       <div class="body">
         <button class="picker small" type="button"></button>
@@ -1493,10 +1503,12 @@
     const box = root.querySelector(".picker"), lock = root.querySelector(".lock"), repeat = root.querySelector(".toggle");
     const slot = key => root.querySelector(`[data-field="${key}"]`);
     const changed = () => update();
+    // Locked, the picture keeps its own proportions.
+    const ratio = () => picture()?.ratio || place.height / place.width;
     function resize(key, value) {
       const other = key === "width" ? "height" : "width";
-      if (place.lock && place[key]) {
-        const scaled = Math.round(place[other] * value / place[key]);
+      if (place.lock) {
+        const scaled = Math.round(key === "width" ? value * ratio() : value / ratio());
         if (scaled < 1 || scaled > MAX_PLACED) return;  // keeping the proportions would go out of range
         place[other] = scaled;
       }
@@ -1504,22 +1516,26 @@
       changed();
     }
     const fields = [
-      numField(slot("width"), {label: "W", min: 1, max: MAX_PLACED, get: () => place.width, set: v => resize("width", v)}),
-      numField(slot("height"), {label: "H", min: 1, max: MAX_PLACED, get: () => place.height, set: v => resize("height", v)}),
+      numField(slot("width"), {label: "W", min: 1, max: MAX_PLACED, slider: false, get: () => place.width, set: v => resize("width", v)}),
+      numField(slot("height"), {label: "H", min: 1, max: MAX_PLACED, slider: false, get: () => place.height, set: v => resize("height", v)}),
       numField(slot("x"), {label: "X", unit: "%", min: 0, max: 100, speed: 0.5, get: () => place.x, set: v => { place.x = v; changed(); }}),
       numField(slot("y"), {label: "Y", unit: "%", min: 0, max: 100, speed: 0.5, get: () => place.y, set: v => { place.y = v; changed(); }}),
       numField(slot("opacity"), {label: "Opacity", unit: "%", min: 0, max: 100, speed: 0.5, get: () => place.opacity, set: v => { place.opacity = v; changed(); }}),
     ];
-    root.querySelectorAll("[data-preset]").forEach(button => button.addEventListener("click", () => {
+    root.querySelectorAll("[data-preset]:not([disabled])").forEach(button => button.addEventListener("click", () => {
       sizeTo(place, picture(), button.dataset.preset);
       changed();
     }));
-    lock.addEventListener("click", () => { place.lock = !place.lock; draw(); });
+    lock.addEventListener("click", () => {
+      place.lock = !place.lock;
+      if (place.lock) place.height = Math.min(MAX_PLACED, Math.max(1, Math.round(place.width * ratio())));
+      changed();
+    });
     repeat.addEventListener("click", () => { place.repeat = !place.repeat; changed(); });
 
     function draw() {
       if (root.hidden) return;
-      const current = picture(), preset = presetOf(place, current);
+      const current = picture(), preset = presetOf(place, current) || "custom";
       root.querySelectorAll("[data-preset]").forEach(button => {
         button.setAttribute("aria-pressed", String(button.dataset.preset === preset));
         button.setAttribute("aria-selected", String(button.dataset.preset === preset));
@@ -1682,7 +1698,7 @@
     showOverlay();
     update();
   });
-  photoEditor = imageEditor(byId("photo-edit"), {place: photo, picture: () => photoImage, upto: "photo", name: "photo"});
+  photoEditor = imageEditor(byId("photo-edit"), {place: photo, picture: photoPicture, upto: "photo", name: "photo"});
   overlayEditor = imageEditor(byId("overlay-edit"), {place: overlay, picture: () => overlayImage, upto: "overlay", name: "overlay picture"});
 
   download.addEventListener("click", async () => {
@@ -2172,6 +2188,7 @@
       try {
         const reply = await fetch("/background.png");
         if (reply.ok) stockURL = URL.createObjectURL(await reply.blob());
+        if (stockURL) stockImage = await loadPicture(stockURL);
       } catch {}
       const saved = await restoreState();
       showKind();
