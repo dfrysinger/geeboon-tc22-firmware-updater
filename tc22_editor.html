@@ -9,6 +9,10 @@
      controls on the right, and the actions along the bottom. */
   :root { color-scheme: dark; font: 14px system-ui, -apple-system, sans-serif; background: #11151a; color: #eef3f8; }
   body { margin: 0; }
+  /* An app, not a page: nothing is selectable or draggable except the text in text fields. */
+  body { -webkit-user-select: none; user-select: none; }
+  input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+  img, svg { -webkit-user-drag: none; }
   button, input, select { font: inherit; color: inherit; }
   [hidden] { display: none !important; }
   .app { display: flex; flex-direction: column; height: 100vh; }
