@@ -5,277 +5,277 @@
 <title>Unofficial TC22 Firmware Tool</title>
 <link rel="icon" href="/favicon.ico">
 <style>
-  :root { color-scheme: dark; font: 16px system-ui; background: #11151a; color: #eef3f8; }
-  body { max-width: 877px; margin: auto; padding: 24px; }
-  p, small { color: #bfccd7; }
-  /* At full width the preview is just wide enough for its tabs (400 + padding = 434 px) beside 421 px of controls;
-     narrower windows keep the same proportions. */
-  main { display: grid; grid-template-columns: minmax(0, 421fr) minmax(0, 434fr); gap: 22px; }
-  section, fieldset { border: 1px solid #495462; border-radius: 10px; padding: 16px; }
-  fieldset { min-width: 0; margin: 0 0 14px; }
-  legend { font-weight: 650; padding: 0 8px; margin-left: -4px; }
-  div.color { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 9px; margin: 7px 0; }
-  div.color small { display: block; }
+  /* Layout: the firmware on top, the station and its screens on the left, the theme
+     controls on the right, and the actions along the bottom. */
+  :root { color-scheme: dark; font: 14px system-ui, -apple-system, sans-serif; background: #11151a; color: #eef3f8; }
+  body { margin: 0; }
+  button, input, select { font: inherit; color: inherit; }
   [hidden] { display: none !important; }
-  .image-name { display: block; margin: -2px 0 6px; overflow-wrap: anywhere; }
-  /* The send button keeps one line; when squeezed, Reset wraps below first, then Save file. */
-  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 4px; }
-  .actions .primary { flex: none; white-space: nowrap; }
-  .actions .quiet { white-space: nowrap; }
-  .actions.sending .quiet { display: none; }  /* nothing else to do mid-send */
+  .app { display: flex; flex-direction: column; height: 100vh; }
+  .muted { color: #93a1ae; }
+  header, footer { display: flex; align-items: center; gap: 14px; padding: 12px 20px; background: #141a21; }
+  header { border-bottom: 1px solid #222b35; }
+  footer { border-top: 1px solid #222b35; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 18px; padding: 18px 20px; }
+  .left { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; }
+  aside { min-height: 0; overflow: auto; border: 1px solid #222b35; border-radius: 14px; background: #141a21;
+          padding: 16px 18px; display: flex; flex-direction: column; gap: 16px; }
+  aside section + section { padding-top: 16px; border-top: 1px solid #222b35; }
+  h2 { margin: 0 0 10px; font-size: 11px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: #93a1ae; }
+  .label { display: block; margin: 0 0 8px; color: #bfccd7; }
+  /* One narrow window: everything in one column, the actions stay in reach. */
+  @media (max-width: 899px) {
+    .app { height: auto; min-height: 100vh; }
+    main { grid-template-columns: minmax(0, 1fr); }
+    aside { overflow: visible; }
+    footer { position: sticky; bottom: 0; z-index: 4; }
+  }
+
   /* Buttons: one filled primary action, quiet secondary ones. */
-  .primary { margin: 0; padding: 10px 18px; border: 0; border-radius: 8px; font-weight: 600; letter-spacing: 0.01em;
-             color: #06202a; background: linear-gradient(#b4effc, #8fdff3);
+  .primary { margin: 0; padding: 10px 20px; border: 0; border-radius: 8px; font-weight: 600; letter-spacing: 0.01em;
+             color: #06202a; background: linear-gradient(#b4effc, #8fdff3); white-space: nowrap; cursor: pointer;
              box-shadow: 0 1px 0 rgb(255 255 255 / 35%) inset, 0 4px 14px rgb(143 223 243 / 18%);
              transition: filter 120ms, transform 60ms, box-shadow 120ms; }
   .primary:hover:not(:disabled) { filter: brightness(1.06); box-shadow: 0 1px 0 rgb(255 255 255 / 35%) inset, 0 6px 18px rgb(143 223 243 / 26%); }
   .primary:active:not(:disabled) { transform: translateY(1px); }
   .primary:disabled { color: #7d8a97; background: #1f2832; box-shadow: none; cursor: default; }
   .primary:focus-visible, .secondary:focus-visible, .quiet:focus-visible { outline: 2px solid #9de8fa; outline-offset: 2px; }
-  .secondary, input[type=file]::file-selector-button {
-    font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 7px; cursor: pointer;
-    color: #eef3f8; background: #1b2530; border: 1px solid #495462; transition: border-color 120ms, background 120ms; }
-  .secondary:hover:not(:disabled), input[type=file]::file-selector-button:hover { border-color: #607081; background: #24303d; }
-  input[type=file] { font-size: 13px; color: #bfccd7; }
-  input[type=file]::file-selector-button { margin-right: 10px; }
+  .secondary { margin: 0; padding: 7px 14px; border-radius: 8px; cursor: pointer; white-space: nowrap;
+               color: #eef3f8; background: #1b2530; border: 1px solid #3a4654; transition: border-color 120ms, background 120ms; }
+  .secondary:hover:not(:disabled) { border-color: #607081; background: #24303d; }
+  .secondary:disabled { opacity: 0.45; cursor: default; }
   .danger { color: #ffb4b4; border-color: #5c3a40; background: transparent; }
   .danger:hover:not(:disabled) { border-color: #ff8a8a; background: rgb(255 138 138 / 10%); }
   .danger:disabled { opacity: 0.4; cursor: default; }
-  .quiet { margin: 0; background: none; border: 1px solid transparent; color: #93a1ae; font-size: 14px; padding: 8px 6px;
-           border-radius: 7px; transition: color 120ms; }
+  .quiet { margin: 0; background: none; border: 1px solid transparent; color: #93a1ae; padding: 8px 6px; border-radius: 7px;
+           cursor: pointer; white-space: nowrap; transition: color 120ms; }
   .quiet:disabled { opacity: 0.45; cursor: default; }
   .quiet:hover:not(:disabled) { color: #eef3f8; text-decoration: underline; text-underline-offset: 3px; }
   .quiet.confirm { color: #ffb4b4; text-decoration: none; border-color: #5c3a40; padding: 8px 12px; }
-  #download { margin-left: -7px; }  /* its text lines up with the send button when it wraps below */
-  #reset { margin-left: auto; margin-right: -6px; color: #f08c8c; }
-  #reset:hover { color: #ffb4b4; }
-  .fill-kinds { display: flex; gap: 8px; margin: 10px 0 4px; }
-  .fill-kinds label { display: grid; justify-items: center; gap: 4px; padding: 6px 8px 5px;
-                      border: 1px solid #495462; border-radius: 8px; cursor: pointer; font-size: 13px; color: #bfccd7; }
-  .fill-kinds input { position: absolute; opacity: 0; pointer-events: none; }
-  .fill-kinds label:has(input:checked) { border-color: #9de8fa; color: #eef3f8; background: #1b2530; }
-  .fill-kinds label:has(input:focus-visible) { outline: 2px solid #fff; outline-offset: 2px; }
-  .swatch { width: 40px; height: 30px; border-radius: 4px; }
-  .swatch.solid { background: #3b82f6; }
-  .swatch.linear { background: linear-gradient(180deg, #3b82f6, #0b1220); }
-  .swatch.radial { background: radial-gradient(#3b82f6, #0b1220 75%); }
-  /* One row that scrolls sideways when narrow; the baseline is drawn inside so the selected tab can cover it. */
-  .tabs { display: flex; overflow-x: auto; scrollbar-width: none; margin-bottom: 10px; box-shadow: inset 0 -1px #495462; }
-  .tabs::-webkit-scrollbar { display: none; }
-  /* Fade whichever end has more tabs scrolled out of view. */
-  .tabs.more-end { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), #0000);
-                   mask-image: linear-gradient(to right, #000 calc(100% - 36px), #0000); }
-  .tabs.more-start { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 36px), #0000);
-                     mask-image: linear-gradient(to left, #000 calc(100% - 36px), #0000); }
-  .tabs.more-start.more-end { -webkit-mask-image: linear-gradient(to right, #0000, #000 36px calc(100% - 36px), #0000);
-                              mask-image: linear-gradient(to right, #0000, #000 36px calc(100% - 36px), #0000); }
-  .tabs button { flex: none; white-space: nowrap; margin: 0; padding: 7px 10px; background: none; color: #bfccd7; font-size: 14px;
-                 border: 1px solid transparent; border-radius: 6px 6px 0 0; }
-  .tabs button[aria-selected="true"] { color: #eef3f8; background: #1b2530;
-                                       border-color: #495462 #495462 #1b2530; }
-  .angle { display: grid; grid-template-columns: auto 1fr 3.2em; align-items: center; gap: 9px; margin: 7px 0; }
-  .angle { grid-template-columns: 5.2em 1fr 4.6em; }
-  .num { display: inline-flex; align-items: center; gap: 3px; justify-self: end; }
-  .num input { width: 3.4em; font: inherit; font-size: 14px; padding: 3px 4px; }
-  .stops-head { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
-  .label-with-info { display: inline-flex; align-items: center; gap: 6px; }
-  .icon { position: relative; display: inline-grid; place-items: center; margin: 0; padding: 0;
-          width: 26px; height: 26px; border-radius: 6px; font-size: 16px; line-height: 1; }
-  .icon.info { width: 17px; height: 17px; border-radius: 50%; font: italic 600 11px Georgia, serif;
-               background: none; color: #bfccd7; border: 1px solid #7d8b99; cursor: help; }
-  .icon.info:hover, .icon.info:focus-visible { color: #eef3f8; border-color: #eef3f8; }
+  .icon { position: relative; display: inline-grid; place-items: center; margin: 0; padding: 0; width: 26px; height: 26px;
+          border-radius: 6px; font-size: 15px; line-height: 1; color: #eef3f8; background: #1b2530; border: 1px solid #3a4654; cursor: pointer; }
+  .icon:hover:not(:disabled) { border-color: #607081; background: #24303d; }
+  .icon:disabled { opacity: 0.4; cursor: default; }
   /* Instant tooltip on hover or keyboard focus; the native title tooltip is slow. */
-  [data-tip]::after { content: attr(data-tip); position: absolute; z-index: 10; top: calc(100% + 7px); width: max-content;
+  [data-tip]::after { content: attr(data-tip); position: absolute; z-index: 10; top: calc(100% + 7px); right: 0; width: max-content;
                       max-width: 230px; padding: 7px 9px; border-radius: 6px; background: #0b0f13; color: #eef3f8;
-                      border: 1px solid #607081; font: 12.5px/1.4 system-ui; font-style: normal; text-align: left;
-                      white-space: normal; pointer-events: none; opacity: 0; transition: opacity 100ms; }
-  .info[data-tip]::after { left: -8px; }
-  #reverse[data-tip]::after { right: 0; }
+                      border: 1px solid #607081; font: 12.5px/1.4 system-ui; text-align: left; white-space: normal;
+                      pointer-events: none; opacity: 0; transition: opacity 100ms; }
   [data-tip]:hover::after, [data-tip]:focus-visible::after { opacity: 1; }
-  .ramp-wrap { position: relative; margin: 6px 9px 0; padding-bottom: 24px; }
-  .ramp { height: 22px; border-radius: 4px; border: 1px solid #607081; cursor: copy; }
-  /* Stop = small color box with an arrow above it pointing at its spot on the bar. */
-  .markers { position: absolute; left: 0; right: 0; top: 31px; height: 14px; }
-  .marker { position: absolute; transform: translateX(-50%); width: 14px; height: 14px; margin: 0; padding: 0;
-            border: 1px solid #aeb9c4; border-radius: 3px; background: var(--stop); cursor: ew-resize;
-            touch-action: none; box-shadow: 0 1px 2px rgb(0 0 0 / 50%); }
-  .marker::before { content: ""; position: absolute; left: 50%; top: -7px; transform: translateX(-50%);
-                    border-style: solid; border-width: 0 5px 6px; border-color: transparent transparent #aeb9c4; }
-  .marker::after { content: ""; position: absolute; inset: -8px -4px -4px; }  /* larger grab area */
-  .marker:hover { border-color: #eef3f8; }
-  .marker:hover::before { border-bottom-color: #eef3f8; }
-  .marker[aria-pressed="true"] { border-color: #9de8fa; }
-  .marker[aria-pressed="true"]::before { border-bottom-color: #9de8fa; }
-  .marker:focus-visible { outline: 1px solid #fff; outline-offset: 2px; }
-  /* Angle dial: shows the gradient at its current angle; the needle points where it runs to. */
-  .angle-row { display: flex; align-items: center; gap: 16px; margin: 12px 0 6px; }
-  .angle-row .num { justify-self: auto; }
-  .dial { position: relative; flex: none; width: 64px; height: 64px; border-radius: 50%; cursor: grab;
-          border: 1px solid #607081; touch-action: none; }
-  .dial:active { cursor: grabbing; }
-  .dial:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-  .dial::before { content: ""; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; border-radius: 50%;
-                  background: #fff; transform: translate(-50%, -50%); box-shadow: 0 0 0 1px rgb(0 0 0 / 55%); }
-  .dial-needle { position: absolute; left: calc(50% - 1px); bottom: 50%; width: 2px; height: 25px; border-radius: 1px;
-                 background: #fff; transform-origin: 50% 100%; box-shadow: 0 0 0 1px rgb(0 0 0 / 45%); pointer-events: none; }
-  .dial-needle::after { content: ""; position: absolute; left: 50%; top: -4px; transform: translateX(-50%);
-                        border-style: solid; border-width: 0 5px 8px; border-color: transparent transparent #fff;
-                        filter: drop-shadow(0 0 1px rgb(0 0 0 / 80%)); }
-  .dial[data-tip]::after { left: 50%; transform: translateX(-50%); }
-  .dial.dragging[data-tip]::after { opacity: 0; }
-  .pop { position: absolute; top: 52px; z-index: 5; width: 216px; padding: 10px; transform: translateX(-50%);
-         background: #1b2530; border: 1px solid #607081; border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 50%); }
-  .sv { position: relative; height: 130px; border-radius: 6px; cursor: crosshair; touch-action: none;
-        background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--hue, 0) 100% 50%)); }
-  .sv-knob { position: absolute; width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%;
-             box-shadow: 0 0 0 1px rgb(0 0 0 / 60%); transform: translate(-50%, -50%); pointer-events: none; }
-  .hue { width: 100%; margin: 10px 0 8px; appearance: none; height: 12px; border-radius: 6px;
-         background: linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red); }
-  .hue::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border-radius: 50%;
-                               background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 60%); cursor: pointer; }
-  .pop-row { display: flex; align-items: center; gap: 8px; }
-  .pop-swatch { width: 24px; height: 24px; border-radius: 4px; border: 1px solid #607081; flex: none; }
-  .hex { width: 6.5em; min-width: 0; font: 13px ui-monospace, monospace; padding: 4px 5px; }
-  .pop-row button { margin: 0 0 0 auto; padding: 5px 11px; }
-  /* A color well that opens the same picker as the gradient stops. */
-  .color-field { width: 48px; height: 34px; margin: 0; padding: 3px; cursor: pointer; background: #1b2530;
-                 border: 1px solid #495462; border-radius: 8px; transition: border-color 120ms; }
+  select, .hex { color: #eef3f8; background-color: #1b2530; border: 1px solid #3a4654; border-radius: 7px; }
+  select { appearance: none; -webkit-appearance: none; width: 100%; margin: 0; cursor: pointer; padding: 7px 34px 7px 10px; line-height: 1.3;
+           background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23bfccd7' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+           background-repeat: no-repeat; background-position: right 12px center; background-size: 12px 8px; }
+  select:hover, .hex:hover { border-color: #607081; }
+  select:focus-visible, .hex:focus-visible { outline: 2px solid #9de8fa; outline-offset: 1px; }
+
+  /* The loaded firmware: one line; dropping another file anywhere swaps it. */
+  .firmware-bar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 7px 8px 7px 14px;
+                  border: 1px dashed #3a4654; border-radius: 10px; background: #11161c; transition: border-color 120ms, background 120ms; }
+  .firmware-bar.over { border-color: #9de8fa; background: #17212b; }
+  .firmware-bar svg { flex: none; }
+  .firmware-bar strong { white-space: nowrap; }
+  .firmware-bar .file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #93a1ae; }
+  .firmware-bar .hint { margin-left: auto; white-space: nowrap; color: #6f7d8b; }
+  @media (max-width: 720px) { .firmware-bar .hint { display: none; } .firmware-bar button { margin-left: auto; } }
+  .chip { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 10px; white-space: nowrap;
+          border: 1px solid #2c3744; background: #11161c; color: #93a1ae; }
+  .chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #6b7785; }
+  .chip.connected { border-color: #1f5c43; background: #11261e; color: #7ee2b0; }
+  .chip.connected::before { background: #3ddc84; box-shadow: 0 0 8px rgb(61 220 132 / 60%); }
+  .chip.problem { border-color: #5c4a2a; background: #241d12; color: #ffcf8a; }
+  .chip.problem::before { background: #ffb347; }
+
+  /* The station render frames the live screen; its knob steps through the screens. */
+  .stage { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+           padding: 16px; border: 1px solid #222b35; border-radius: 14px; background: radial-gradient(ellipse at 50% 45%, #1d2631, #0c1014 72%); }
+  .station-art { position: relative; width: 640px; max-width: 100%; aspect-ratio: 1600 / 891; flex: none; }
+  .station-art > .screen { position: absolute; left: 11.9%; top: 21.62%; width: 46.83%; height: 63.53%; }
+  .station-art > img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+                       filter: drop-shadow(0 30px 40px rgb(0 0 0 / 55%)); }
+  .knob { position: absolute; left: 73.5%; top: 36%; width: 17%; height: 30.5%; border-radius: 50%; border: 0; padding: 0;
+          background: none; cursor: pointer; }
+  .knob:focus-visible { outline: 2px solid #9de8fa; outline-offset: 4px; }
+  .stage .hint { margin: 0; font-size: 12px; color: #6f7d8b; }
+  #message { margin: 0; color: #ffadad; text-align: center; }
+  #message:empty { display: none; }
+  /* A screen: the background, the pattern, then the firmware's text and icons, drawn on black so
+     "screen" blending drops the black. The big screen puts the firmware's own frame on top once it's drawn. */
+  .screen { position: relative; overflow: hidden; background: #000; }
+  .screen > .bg, .screen > .pattern, .screen > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .screen > .pattern { image-rendering: pixelated; }
+  .screen > .text { mix-blend-mode: screen; image-rendering: pixelated; }
+  .screen > .frame { image-rendering: pixelated; }
+  .busy { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 55%);
+          opacity: 0; pointer-events: none; transition: opacity 120ms; }
+  .screen.loading .busy { opacity: 1; }
+  .dock { flex: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; padding: 12px 14px;
+          border: 1px solid #222b35; border-radius: 14px; background: #141a21; }
+  .dock button { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; background: none; border: 0;
+                 color: #93a1ae; font-size: 12px; cursor: pointer; }
+  .dock .screen { aspect-ratio: 4 / 3; border-radius: 6px; box-shadow: 0 0 0 2px #222b35; }
+  .dock .screen > .pattern { image-rendering: auto; }
+  .dock .screen.pending > .bg { opacity: 0.5; }
+  .dock button:hover { color: #eef3f8; }
+  .dock [aria-selected="true"] { color: #eef3f8; }
+  .dock [aria-selected="true"] .screen { box-shadow: 0 0 0 2px #9de8fa; }
+  .dock button:focus-visible { outline: none; }
+  .dock button:focus-visible .screen { box-shadow: 0 0 0 2px #9de8fa, 0 0 0 4px #11151a, 0 0 0 6px #eef3f8; }
+  @media (max-width: 560px) { .dock { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+  /* Colors: a well that opens the picker, the name, and the hex value. */
+  div.color { position: relative; display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 12px; margin: 4px 0; }
+  div.color small { display: block; color: #93a1ae; font-size: 12px; }
+  div.color code { font: 12px ui-monospace, monospace; color: #6f7d8b; }
+  .color-field { width: 44px; height: 30px; margin: 0; padding: 3px; cursor: pointer; background: #1b2530;
+                 border: 1px solid #3a4654; border-radius: 8px; transition: border-color 120ms; }
   .color-field:hover { border-color: #7d8d9d; }
   .color-field[aria-expanded="true"] { border-color: #9de8fa; }
   .color-field:focus-visible { outline: 2px solid #9de8fa; outline-offset: 1px; }
   .color-field span { display: block; width: 100%; height: 100%; border-radius: 5px; background: var(--value);
                       box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%); }
-  div.color { position: relative; }
+  /* Background: Photo, Solid, Linear, Radial. */
+  .seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; padding: 3px; margin: 0 0 14px;
+         border-radius: 9px; background: #0c1014; border: 1px solid #222b35; }
+  .seg button { margin: 0; padding: 6px 0; border: 0; border-radius: 6px; background: none; color: #bfccd7; font-size: 13px; cursor: pointer; }
+  .seg button:hover { color: #eef3f8; }
+  .seg [aria-selected="true"] { background: #2a3442; color: #eef3f8; font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 40%); }
+  .seg button:focus-visible { outline: 2px solid #9de8fa; outline-offset: 1px; }
+  .file-row { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; min-width: 0; }
+  .file-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #93a1ae; }
+  .file-button { position: relative; flex: none; }
+  .file-button input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .file-button:focus-within { outline: 2px solid #9de8fa; outline-offset: 2px; }
+  #clear { font-size: 18px; }
+  /* Color line: circles on a bar. Click the bar to add one, drag to move, drag one off the bar to remove it. */
+  .stops-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; }
+  .stops-head .label { margin: 0; }
+  .line-wrap { position: relative; margin: 0 10px; }
+  .line { position: relative; height: 14px; margin: 12px 0 18px; border-radius: 7px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%); cursor: copy; }
+  .stop { position: absolute; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; padding: 0; border: 0; border-radius: 50%;
+          background: var(--stop); box-shadow: 0 0 0 2px #eef3f8, 0 2px 6px rgb(0 0 0 / 60%); cursor: grab; touch-action: none; }
+  .stop::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }  /* larger grab area */
+  .stop[aria-pressed="true"] { box-shadow: 0 0 0 2px #9de8fa, 0 0 0 5px rgb(157 232 250 / 30%), 0 2px 6px rgb(0 0 0 / 60%); }
+  .stop.leaving { opacity: 0.35; }
+  .stop:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
+  /* Color picker: saturation/brightness square, hue strip, hex; shared by stops and color wells. */
+  .pop { position: absolute; z-index: 5; width: 216px; padding: 10px; transform: translateX(-50%);
+         background: #1b2530; border: 1px solid #607081; border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 50%); }
+  .line-wrap > .pop { top: 26px; }
   div.color > .pop { top: calc(100% + 6px); left: 0; transform: none; }
-  /* Center sliders: a plain track (no fill) with a tick at 50%, where dragging snaps. */
-  .center-slider { appearance: none; -webkit-appearance: none; width: 100%; height: 18px; margin: 0; background:
-      linear-gradient(#7d8d9d, #7d8d9d) center / 2px 14px no-repeat,
-      linear-gradient(#3a4552, #3a4552) center / 100% 4px no-repeat; cursor: pointer; }
-  .center-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
-      background: #eef3f8; border: 0; box-shadow: 0 0 0 1px rgb(0 0 0 / 55%), 0 1px 3px rgb(0 0 0 / 40%); }
-  .center-slider::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #eef3f8; border: 0;
-      box-shadow: 0 0 0 1px rgb(0 0 0 / 55%), 0 1px 3px rgb(0 0 0 / 40%); }
-  .center-slider::-moz-range-track { background: transparent; }
-  .center-slider::-moz-range-progress { background: transparent; }
-  .center-slider:focus-visible { outline: 2px solid #9de8fa; outline-offset: 2px; border-radius: 4px; }
-  .file-row { display: flex; align-items: center; gap: 8px; margin: 7px 0; }
-  input[type=file] { flex: 1; min-width: 0; }
-  #clear { flex: none; min-width: 34px; padding: 2px 6px; font-size: 21px; line-height: 1.25; }
-  button { font: inherit; padding: 7px 9px; margin: 4px 2px 4px 0; cursor: pointer; }
-  /* Dropdowns and number boxes: one dark style, a drawn chevron with even padding. */
-  select, input[type=number], .hex {
-    color: #eef3f8; background-color: #1b2530; border: 1px solid #495462; border-radius: 6px; }
-  select, input[type=number] { font: inherit; font-size: 14px; }
-  select { appearance: none; -webkit-appearance: none; width: 100%; margin: 0; cursor: pointer;
-           padding: 7px 34px 7px 10px; line-height: 1.3;
-           background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23bfccd7' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-           background-repeat: no-repeat; background-position: right 12px center; background-size: 12px 8px; }
-  select:hover, input[type=number]:hover, .hex:hover { border-color: #607081; }
-  select:focus-visible, input[type=number]:focus-visible, .hex:focus-visible { outline: 2px solid #9de8fa; outline-offset: 1px; }
-  input[type=number] { padding: 4px 6px; -moz-appearance: textfield; }
-  input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-  .modes { display: grid; gap: 6px; margin-top: 10px; }
-  .modes label { font-size: 14px; color: #bfccd7; }
-  #shape { grid-column: 2 / 4; }
-  /* Small square icon buttons (reverse, clear image) in the same dark style. */
-  #reverse, #clear { color: #eef3f8; background: #1b2530; border: 1px solid #495462; border-radius: 6px; }
-  #reverse:hover, #clear:hover:not(:disabled) { border-color: #607081; background: #24303d; }
-  #clear { width: 34px; height: 34px; min-width: 0; padding: 0; font-size: 20px; line-height: 1; }
-  #clear:disabled { opacity: 0.4; cursor: default; }
-  /* Photo / Color: two tabs joined into one control. */
-  .seg { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; gap: 3px; margin-bottom: 12px;
-         background: #0d1116; border: 1px solid #495462; border-radius: 8px; }
-  .seg label { cursor: pointer; }
-  .seg input { position: absolute; opacity: 0; pointer-events: none; }
-  .seg span { display: block; text-align: center; padding: 6px 0; border-radius: 6px; font-size: 14px; color: #bfccd7; }
-  .seg label:hover span { color: #eef3f8; }
-  .seg input:checked + span { background: #2a3746; color: #eef3f8; box-shadow: 0 1px 2px rgb(0 0 0 / 40%); }
-  .seg input:focus-visible + span { outline: 2px solid #9de8fa; outline-offset: 1px; }
-  /* Preview column: stays in view while the controls scroll; the screen sits centered
-     in a bezel like the station's own display. */
-  #preview-panel { align-self: start; position: sticky; top: 16px; }
-  .screen { width: fit-content; max-width: 100%; margin: 22px auto 8px; padding: 12px; border-radius: 14px;
-            background: linear-gradient(#0b0f14, #05070a); border: 1px solid #27313c;
-            box-shadow: inset 0 1px 0 rgb(255 255 255 / 5%), 0 12px 32px rgb(0 0 0 / 45%); }
-  .lcd { position: relative; width: 320px; max-width: 100%; aspect-ratio: 4 / 3; background: #000;
-         border-radius: 2px; overflow: hidden; }
-  .lcd img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
-  .lcd img:not([src]) { opacity: 0; }  /* no broken-image icon or alt text before the first frame */
-  .busy { position: absolute; inset: 0; display: grid; place-items: center;
-          background: rgb(0 0 0 / 55%); opacity: 0; pointer-events: none; transition: opacity 120ms; }
-  .screen.loading .busy { opacity: 1; }
-  .spinner { width: 48px; height: 48px; --ring: 4px; --fg: #fff; --bg: rgb(255 255 255 / 25%);
-             border-radius: 50%; animation: spin 0.8s linear infinite;
-             /* A wedge with the middle cut out: no border-color joins, which some renderers spike. */
-             background: conic-gradient(from -45deg, var(--fg) 0 25%, var(--bg) 0);
-             -webkit-mask: radial-gradient(farthest-side, #0000 calc(100% - var(--ring) - 0.5px), #000 calc(100% - var(--ring)));
-             mask: radial-gradient(farthest-side, #0000 calc(100% - var(--ring) - 0.5px), #000 calc(100% - var(--ring))); }
+  .sv { position: relative; height: 130px; border-radius: 6px; cursor: crosshair; touch-action: none;
+        background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--hue, 0) 100% 50%)); }
+  .sv-knob { position: absolute; width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%;
+             box-shadow: 0 0 0 1px rgb(0 0 0 / 60%); transform: translate(-50%, -50%); pointer-events: none; }
+  .hue { width: 100%; margin: 10px 0 8px; appearance: none; -webkit-appearance: none; height: 12px; border-radius: 6px;
+         background: linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red); }
+  .hue::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+                               background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 60%); cursor: pointer; }
+  .pop-row { display: flex; align-items: center; gap: 8px; }
+  .pop-swatch { width: 24px; height: 24px; border-radius: 4px; border: 1px solid #607081; flex: none; }
+  .hex { width: 6.5em; min-width: 0; font: 13px ui-monospace, monospace; padding: 4px 5px; }
+  .pop-row button { margin: 0 0 0 auto; padding: 5px 11px; font-size: 13px; }
+  /* Picker: 4:3 like the screen. Radial: the center, with crosshairs that snap to the middle.
+     Linear: the angle, on a dial that snaps to every 45°. */
+  .picker { position: relative; display: block; width: 200px; height: 150px; margin: 0; padding: 0; border: 0; border-radius: 8px;
+            overflow: hidden; cursor: crosshair; touch-action: none; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%); }
+  .picker:focus-visible { outline: 2px solid #9de8fa; outline-offset: 3px; }
+  .picker span { position: absolute; pointer-events: none; }
+  .picker .guide { background: rgb(255 255 255 / 18%); }
+  .picker .guide.v { top: 0; bottom: 0; left: 50%; width: 1px; }
+  .picker .guide.h { left: 0; right: 0; top: 50%; height: 1px; }
+  .picker .guide.on { background: #9de8fa; }
+  .picker .hair { background: rgb(255 255 255 / 75%); box-shadow: 0 0 0 0.5px rgb(0 0 0 / 50%); }
+  .picker .hair.v { top: 0; bottom: 0; width: 1px; }
+  .picker .hair.h { left: 0; right: 0; height: 1px; }
+  .picker .dot { width: 14px; height: 14px; margin: -9px 0 0 -9px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #000; }
+  .picker .ring { left: 50%; top: 50%; width: 120px; height: 120px; margin: -61px 0 0 -61px; border-radius: 50%;
+                  border: 1px dashed rgb(255 255 255 / 35%); }
+  .picker .arm { left: 50%; top: 50%; width: 60px; height: 2px; margin-top: -1px; transform-origin: 0 50%;
+                 background: #fff; box-shadow: 0 0 0 0.5px #000; }
+  .picker .readout { right: 8px; bottom: 6px; font-size: 11px; color: #eef3f8; text-shadow: 0 1px 2px #000; }
+  .picker .readout.on { color: #9de8fa; }
+  /* Pattern overlay. */
+  .pattern-head { display: flex; align-items: center; justify-content: space-between; }
+  .pattern-head h2 { margin: 0; }
+  .toggle { position: relative; flex: none; width: 38px; height: 22px; margin: 0; padding: 0; border: 0; border-radius: 11px;
+            background: #2c3744; cursor: pointer; }
+  .toggle::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%;
+                   background: #eef3f8; transition: transform 120ms; }
+  .toggle[aria-checked="true"] { background: #2fb7d6; }
+  .toggle[aria-checked="true"]::after { transform: translateX(16px); }
+  .toggle:focus-visible { outline: 2px solid #9de8fa; outline-offset: 2px; }
+  .patterns { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+  .patterns button { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; background: none; border: 0;
+                     color: #93a1ae; font-size: 11px; cursor: pointer; }
+  .patterns .swatch { aspect-ratio: 4 / 3; border-radius: 6px; box-shadow: 0 0 0 1px #2c3744; background-color: #1a3a63;
+                      display: grid; place-items: center; font-size: 18px; color: #bfccd7; image-rendering: pixelated; }
+  .patterns [aria-pressed="true"] { color: #eef3f8; }
+  .patterns [aria-pressed="true"] .swatch { box-shadow: 0 0 0 2px #9de8fa; }
+  .patterns button:focus-visible { outline: none; }
+  .patterns button:focus-visible .swatch { box-shadow: 0 0 0 2px #9de8fa, 0 0 0 4px #141a21, 0 0 0 6px #eef3f8; }
+  .sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .range { display: flex; align-items: center; gap: 8px; min-width: 0; color: #93a1ae; }
+  .range input { flex: 1; min-width: 0; accent-color: #9de8fa; }
+  .range output { min-width: 34px; text-align: right; color: #bfccd7; white-space: nowrap; }
+
+  /* Actions. The status line says what's needed before sending. */
+  .actions { flex-wrap: wrap; gap: 10px 14px; }
+  .actions .station { flex: 1; min-width: 200px; }
+  .actions.sending .quiet, .actions.sending #download { display: none; }  /* nothing else to do mid-send */
+  #reset { margin-left: auto; color: #f08c8c; }
+  #reset:hover { color: #ffb4b4; }
+  .station { margin: 0; color: #bfccd7; display: flex; gap: 8px; align-items: baseline; }
+  .station:empty { display: none; }
+  .station::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #6b7785; transform: translateY(-1px); }
+  .station.connected::before { background: #5fd38d; box-shadow: 0 0 8px rgb(95 211 141 / 60%); }
+  .station.problem { color: #ffcf8a; }
+  .station.problem::before { background: #ffb347; }
+  /* Just plugged in: a real spinner element replaces the dot (WebKit doesn't animate it on ::before). */
+  .station.waiting::before { display: none; }
+  #station-help { display: inline; padding: 0; margin-left: 4px; font-size: inherit; color: #93a1ae;
+                  text-decoration: underline; text-underline-offset: 3px; }
+
+  /* Spinners: a wedge with the middle cut out; no border-color joins, which some renderers spike. */
+  .spinner, .button-spinner, .station-spinner {
+    border-radius: 50%; animation: spin 0.8s linear infinite;
+    background: conic-gradient(from -45deg, var(--fg) 0 25%, var(--bg) 0);
+    -webkit-mask: radial-gradient(farthest-side, #0000 calc(100% - var(--ring) - 0.5px), #000 calc(100% - var(--ring)));
+    mask: radial-gradient(farthest-side, #0000 calc(100% - var(--ring) - 0.5px), #000 calc(100% - var(--ring))); }
+  .spinner { width: 48px; height: 48px; --ring: 4px; --fg: #fff; --bg: rgb(255 255 255 / 25%); }
+  .screen .spinner { width: 36px; height: 36px; --ring: 3px; }
+  .button-spinner { width: 18px; height: 18px; flex: none; --ring: 2px; --fg: #06202a; --bg: rgb(6 32 42 / 25%); }
+  .station-spinner { flex: none; width: 12px; height: 12px; align-self: center; --ring: 2px; --fg: #bfccd7; --bg: rgb(255 255 255 / 22%); }
   @keyframes spin { to { transform: rotate(360deg); } }
-  #message { margin: 8px 0; }
+  /* Send keeps its color while busy and says what it is doing. */
+  .primary.working, .primary.working:disabled { position: relative; overflow: hidden; display: inline-flex; align-items: center;
+             gap: 9px; min-width: 215px; color: #06202a; background: linear-gradient(#b4effc, #8fdff3); cursor: progress; }
+  .button-progress { position: absolute; left: 0; bottom: 0; height: 3px; background: rgb(6 32 42 / 45%); transition: width 200ms; }
+
   /* One loading view from launch to editor; the app's own placeholder (macos/loading.html)
      draws the same spinner in the same place, so the handoff doesn't flicker. */
   .startup { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
              justify-content: center; gap: 18px; background: #11151a; color: #bfccd7; font-size: 15px; }
   .startup[hidden] { display: none; }
-  /* Send keeps its color while busy and says what it is doing. */
-  .primary.working, .primary.working:disabled { position: relative; overflow: hidden; display: inline-flex; align-items: center;
-             gap: 9px; flex: none; min-width: 215px; white-space: nowrap; color: #06202a; background: linear-gradient(#b4effc, #8fdff3); cursor: progress; }
-  .button-spinner { width: 18px; height: 18px; flex: none; --ring: 2px; --fg: #06202a; --bg: rgb(6 32 42 / 25%);
-             border-radius: 50%; animation: spin 0.8s linear infinite;
-             /* A wedge with the middle cut out: no border-color joins, which some renderers spike. */
-             background: conic-gradient(from -45deg, var(--fg) 0 25%, var(--bg) 0);
-             -webkit-mask: radial-gradient(farthest-side, #0000 calc(100% - var(--ring) - 0.5px), #000 calc(100% - var(--ring)));
-             mask: radial-gradient(farthest-side, #0000 calc(100% - var(--ring) - 0.5px), #000 calc(100% - var(--ring))); }
-  .button-progress { position: absolute; left: 0; bottom: 0; height: 3px; background: rgb(6 32 42 / 45%);
-             transition: width 200ms; }
-  #message:empty { display: none; }
-  #message.error { color: #ffadad; }
-  /* One column when narrow, preview first so edits show right above the controls. */
-  @media (max-width: 710px) { main { grid-template-columns: 1fr; } #preview-panel { order: -1; margin-bottom: 0; position: static; } }
-  /* Step 1: choose firmware. */
-  /* The loaded firmware: one slim line above the editor. */
-  .firmware-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; padding: 7px 8px 7px 14px;
-                  border: 1px solid #2c3744; border-radius: 10px; background: #141a21; font-size: 14px; }
-  .firmware-bar[hidden] { display: none; }
-  .firmware-bar .label { color: #eef3f8; font-weight: 600; white-space: nowrap; }
-  .firmware-bar .file { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #93a1ae; }
-  .firmware-bar button { flex: none; padding: 5px 10px; font-size: 14px; }
+  /* No firmware yet: one big drop target. */
+  .drop-view { width: min(640px, calc(100% - 48px)); margin: auto; padding: 24px 0; }
   .dropzone { display: grid; justify-items: center; gap: 8px; padding: 64px 24px; text-align: center; cursor: pointer;
               border: 2px dashed #495462; border-radius: 16px; background: #141a21; color: #bfccd7;
               transition: border-color 120ms, background 120ms; }
   .dropzone:hover, .dropzone.over { border-color: #9de8fa; background: #17212b; }
   .dropzone strong { font-size: 22px; color: #eef3f8; }
-  .dropzone small { max-width: 34em; margin-top: 10px; color: #93a1ae; }
+  .dropzone small { max-width: 34em; margin-top: 10px; color: #93a1ae; font-size: 13px; }
   .dropzone small a { color: #9de8fa; text-underline-offset: 2px; }
   .dropzone small a:hover { color: #eef3f8; }
   .dropzone input { position: absolute; opacity: 0; pointer-events: none; }
   .dropzone:focus-within { outline: 2px solid #9de8fa; outline-offset: 3px; }
   .drop-icon { font-size: 34px; color: #9de8fa; line-height: 1; }
   .checking { display: flex; align-items: center; gap: 12px; margin-top: 16px; color: #bfccd7; }
-  .checking[hidden] { display: none; }
   .checking .spinner { width: 28px; height: 28px; --ring: 3px; }
   .error { color: #ffadad; }
   .error:empty { display: none; }
-  /* Step 3: send. */
-  .station { margin: 12px 0 0; font-size: 14px; color: #bfccd7; display: flex; gap: 8px; align-items: baseline; }
-  .station:empty { display: none; }
-  .station::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #6b7785;
-                     transform: translateY(-1px); }
-  .station.connected::before { background: #5fd38d; box-shadow: 0 0 8px rgb(95 211 141 / 60%); }
-  .station.problem { color: #ffcf8a; }
-  .station.problem::before { background: #ffb347; }
-  /* Just plugged in: a real spinner element replaces the dot (WebKit doesn't animate it on ::before). */
-  .station.waiting::before { display: none; }
-  .station-spinner { flex: none; width: 12px; height: 12px; align-self: center;
-                     --ring: 2px; --fg: #bfccd7; --bg: rgb(255 255 255 / 22%);
-             border-radius: 50%; animation: spin 0.8s linear infinite;
-             /* A wedge with the middle cut out: no border-color joins, which some renderers spike. */
-             background: conic-gradient(from -45deg, var(--fg) 0 25%, var(--bg) 0);
-             -webkit-mask: radial-gradient(farthest-side, #0000 calc(100% - var(--ring) - 0.5px), #000 calc(100% - var(--ring)));
-             mask: radial-gradient(farthest-side, #0000 calc(100% - var(--ring) - 0.5px), #000 calc(100% - var(--ring))); }
   .dialog { width: min(480px, calc(100vw - 48px)); padding: 20px 22px 18px; border-radius: 12px;
-                 border: 1px solid #495462; background: #141a21; color: #eef3f8; font-size: 14px;
-                 box-shadow: 0 18px 50px rgb(0 0 0 / 55%); }
+            border: 1px solid #495462; background: #141a21; color: #eef3f8; font-size: 14px; box-shadow: 0 18px 50px rgb(0 0 0 / 55%); }
   .dialog::backdrop { background: rgb(0 0 0 / 55%); }
   .dialog #send-summary { font-size: 16px; }
   .dialog .dialog-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 18px; }
@@ -286,17 +286,21 @@
   .dialog dt { font-weight: 600; color: #eef3f8; margin-top: 10px; }
   .dialog dt:first-child { margin-top: 0; }
   .dialog dd { margin: 2px 0 0; color: #bfccd7; }
-  .dialog h2 { margin: 0 0 14px; font-size: 17px; }
-  #station-help { display: inline; padding: 0; margin-left: 4px; font-size: inherit; color: #93a1ae;
-                  text-decoration: underline; text-underline-offset: 3px; }
+  .dialog h2 { margin: 0 0 14px; font-size: 17px; letter-spacing: 0; text-transform: none; color: #eef3f8; }
 </style>
 <div class="startup" id="loading" role="status"><div class="spinner"></div><span id="loading-text">Starting…</span></div>
-<div id="subtitle" class="firmware-bar" hidden>
-  <span class="label">Firmware <span id="firmware-version"></span></span>
-  <span id="firmware-name" class="file"></span>
-  <button id="change-firmware" type="button" class="quiet">Change…</button>
-</div>
-<section id="drop-view" hidden>
+<div class="app">
+<header id="top" hidden>
+  <div class="firmware-bar" id="firmware-bar">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#93a1ae" stroke-width="1.8" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
+    <strong>Firmware <span id="firmware-version"></span></strong>
+    <span id="firmware-name" class="file"></span>
+    <span class="hint">or drop another firmware here</span>
+    <button id="change-firmware" type="button" class="secondary">Change…</button>
+  </div>
+  <span id="station-chip" class="chip" aria-hidden="true">No station</span>
+</header>
+<section id="drop-view" class="drop-view" hidden>
   <label class="dropzone" id="dropzone">
     <input id="firmware-file" type="file" accept=".zip,.bin,.gbn">
     <span class="drop-icon" aria-hidden="true">⬇︎</span>
@@ -311,258 +315,198 @@
   <button id="cancel-change" type="button" class="quiet" hidden>Back to the editor</button>
 </section>
 <main id="editor-view" hidden>
-  <div>
-    <fieldset>
-      <legend>Text colors</legend>
-      <div id="colors"></div>
-    </fieldset>
-    <fieldset>
-      <legend>Background</legend>
-      <div class="seg" role="radiogroup" aria-label="Background type">
-        <label><input type="radio" name="bg-type" value="photo" checked><span>Photo</span></label>
-        <label><input type="radio" name="bg-type" value="color"><span>Color</span></label>
+  <div class="left">
+    <section class="stage" id="stage" aria-label="Preview">
+      <div class="station-art" id="station-art">
+        <div class="screen loading" id="screen" role="tabpanel">
+          <div class="bg"></div><div class="pattern"></div><img class="text" alt="">
+          <img id="preview" class="frame" alt="Emulated TC22 display" width="320" height="240" hidden>
+          <div class="busy" aria-hidden="true"><div class="spinner"></div></div>
+        </div>
+        <img src="/station.webp" alt="">
+        <button class="knob" id="knob" type="button" aria-label="Show the next screen"></button>
       </div>
-      <div id="color-options" hidden>
-        <div class="fill-kinds" role="radiogroup" aria-label="Color style">
-          <label title="Solid"><input type="radio" name="fill-kind" value="solid" checked>
-            <span class="swatch solid"></span><span>Solid</span></label>
-          <label title="Linear gradient"><input type="radio" name="fill-kind" value="linear">
-            <span class="swatch linear"></span><span>Linear</span></label>
-          <label title="Radial gradient"><input type="radio" name="fill-kind" value="radial">
-            <span class="swatch radial"></span><span>Radial</span></label>
-        </div>
-        <div class="color" id="solid-row">
-          <button id="solid" type="button" class="color-field" aria-label="Background color" aria-haspopup="dialog" aria-expanded="false"><span></span></button>
-          <span>Background color</span>
-        </div>
-        <div id="gradient-options" hidden>
-          <div class="stops-head">
-            <span class="label-with-info">Color stops
-              <button type="button" class="icon info" aria-label="How to edit color stops"
-                data-tip="Click the bar to add a stop. Drag a stop to move it. Click a stop to change its color or delete it.">i</button>
-            </span>
-            <button id="reverse" type="button" class="icon" aria-label="Reverse gradient"
-              data-tip="Reverse: flip the stops so the gradient runs the other way.">⇄</button>
-          </div>
-          <div class="ramp-wrap">
-            <div id="ramp" class="ramp" title="Click to add a color stop"></div>
-            <div id="markers" class="markers" role="group" aria-label="Color stops"></div>
-            <div id="stop-pop" class="pop" role="dialog" aria-label="Stop color" hidden>
-              <div id="sv" class="sv" aria-label="Saturation and brightness"><div id="sv-knob" class="sv-knob"></div></div>
-              <input id="hue" class="hue" type="range" min="0" max="359" step="1" aria-label="Hue">
-              <div class="pop-row">
-                <span id="pop-swatch" class="pop-swatch"></span>
-                <input id="hex" class="hex" maxlength="7" spellcheck="false" aria-label="Hex color">
-                <button id="stop-delete" type="button" class="secondary danger" title="Delete this stop">Delete</button>
-              </div>
-            </div>
-          </div>
-          <div id="linear-options">
-            <div class="angle-row">
-              <span>Angle</span>
-              <div id="dial" class="dial" role="slider" tabindex="0" aria-label="Gradient angle"
-                   aria-valuemin="0" aria-valuemax="359" aria-valuenow="180" aria-valuetext="180 degrees"
-                   data-tip="Drag to point the gradient. Hold Shift to snap to 15°.">
-                <div id="dial-needle" class="dial-needle"></div>
-              </div>
-              <span class="num"><input id="angle-number" type="number" min="0" max="359" step="1" value="180" aria-label="Angle in degrees">°</span>
-              <input id="angle" type="hidden" value="180">
-            </div>
-          </div>
-          <div id="radial-options" hidden>
-            <div class="angle">
-              <label for="shape">Shape</label>
-              <select id="shape">
-                <option value="ellipse">Ellipse (matches screen)</option>
-                <option value="circle">Circle</option>
-              </select>
-            </div>
-            <div class="angle">
-              <label for="center-x">Center X</label>
-              <input id="center-x" class="center-slider" type="range" min="0" max="100" step="1" value="50">
-              <span class="num"><input id="center-x-number" type="number" min="0" max="100" step="1" value="50" aria-label="Center X percent">%</span>
-            </div>
-            <div class="angle">
-              <label for="center-y">Center Y</label>
-              <input id="center-y" class="center-slider" type="range" min="0" max="100" step="1" value="50">
-              <span class="num"><input id="center-y-number" type="number" min="0" max="100" step="1" value="50" aria-label="Center Y percent">%</span>
-            </div>
-          </div>
-        </div>
+      <p class="hint">Click the knob or a screen below to see each one</p>
+      <p id="message" role="alert"></p>
+    </section>
+    <div class="dock" id="states" role="tablist" aria-label="Station screens"></div>
+  </div>
+  <aside>
+    <section>
+      <h2>Text colors</h2>
+      <div id="colors"></div>
+    </section>
+    <section>
+      <h2>Background</h2>
+      <div class="seg" id="bg-kinds" role="tablist" aria-label="Background">
+        <button type="button" role="tab" data-kind="photo">Photo</button>
+        <button type="button" role="tab" data-kind="solid">Solid</button>
+        <button type="button" role="tab" data-kind="linear">Linear</button>
+        <button type="button" role="tab" data-kind="radial">Radial</button>
       </div>
       <div id="photo-options">
         <div class="file-row">
-          <input id="upload" type="file" accept="image/*" aria-label="Background image">
-          <button id="clear" type="button" aria-label="Clear chosen image" title="Clear chosen image" disabled>×</button>
+          <label class="secondary file-button">Choose photo…<input id="upload" type="file" accept="image/*"></label>
+          <span id="image-name" class="name">Firmware picture</span>
+          <button id="clear" type="button" class="icon" aria-label="Back to the firmware's own picture"
+                  data-tip="Back to the firmware's own picture" disabled>×</button>
         </div>
-        <small id="image-name" class="image-name" hidden></small>
-        <div class="modes">
-          <label for="mode">Image sizing</label>
-          <select id="mode">
-            <option value="fit">Fit — whole image, black bars if needed</option>
-            <option value="fill">Fill — centered crop, no black bars</option>
-            <option value="stretch">Stretch — exact size, may distort</option>
-          </select>
+        <label class="label" for="mode" id="mode-label">Sizing</label>
+        <select id="mode">
+          <option value="fit">Fit — whole image, black bars if needed</option>
+          <option value="fill">Fill — centered crop, no black bars</option>
+          <option value="stretch">Stretch — exact size, may distort</option>
+        </select>
+      </div>
+      <div class="color" id="solid-row">
+        <button id="solid" type="button" class="color-field" aria-label="Background color" aria-haspopup="dialog" aria-expanded="false"><span></span></button>
+        <span>Background color</span>
+        <code></code>
+      </div>
+      <div id="gradient-options">
+        <div class="stops-head">
+          <span class="label">Colors</span>
+          <button id="reverse" type="button" class="icon" aria-label="Reverse the colors"
+                  data-tip="Reverse: flip the colors so the gradient runs the other way">⇄</button>
+        </div>
+        <div class="line-wrap">
+          <div id="ramp" class="line" role="group" aria-label="Color stops" title="Click to add a color"></div>
+          <div id="stop-pop" class="pop" role="dialog" aria-label="Color" hidden>
+            <div id="sv" class="sv" aria-label="Saturation and brightness"><div id="sv-knob" class="sv-knob"></div></div>
+            <input id="hue" class="hue" type="range" min="0" max="359" step="1" aria-label="Hue">
+            <div class="pop-row">
+              <span id="pop-swatch" class="pop-swatch"></span>
+              <input id="hex" class="hex" maxlength="7" spellcheck="false" aria-label="Hex color">
+              <button id="stop-delete" type="button" class="secondary danger" title="Delete this color">Delete</button>
+            </div>
+          </div>
+        </div>
+        <span class="label" id="picker-label">Center</span>
+        <button class="picker" type="button" id="picker"></button>
+      </div>
+    </section>
+    <section>
+      <div class="pattern-head">
+        <h2 id="pattern-heading">Pattern overlay</h2>
+        <button class="toggle" type="button" role="switch" aria-checked="false" aria-labelledby="pattern-heading" id="pattern-on"></button>
+      </div>
+      <div id="pattern-options" hidden>
+        <div class="patterns" id="patterns" role="group" aria-label="Pattern"></div>
+        <input id="pattern-file" type="file" accept="image/*" hidden>
+        <div class="sliders">
+          <label class="range">Opacity <input type="range" id="opacity" min="0" max="100" value="25"><output id="opacity-out" for="opacity">25%</output></label>
+          <label class="range">Size <input type="range" id="pattern-size" min="8" max="64" value="16"><output id="size-out" for="pattern-size">16 px</output></label>
         </div>
       </div>
-    </fieldset>
-    <div class="actions">
-      <button id="send" type="button" class="primary" disabled>Send to station</button>
-      <button id="download" type="button" class="quiet" disabled>Save file</button>
-      <button id="reset" type="button" class="quiet" title="Forget your saved changes and start from the stock theme">Reset to defaults</button>
-    </div>
-    <p id="station" class="station" role="status"></p>
-    <button id="station-help" type="button" class="quiet">I did, it's not working.</button>
-    <dialog id="station-help-dialog" class="dialog" aria-labelledby="station-help-title">
-      <h2 id="station-help-title">Station not showing up?</h2>
-      <dl>
-        <dt>Try a USB-A cable</dt>
-        <dd>Many USB-C to USB-C cables don't work with the station. Use a USB-A to USB-C cable, or add a USB-A adapter. Charge-only cables won't work either.</dd>
-        <dt>Use the front port</dt>
-        <dd>The station takes updates through its front USB-C port.</dd>
-        <dt>Wait for USB ON</dt>
-        <dd>The station shows USB ON when it's ready. If it doesn't, try again with the station's power switch off.</dd>
-        <dt>Plug straight into this computer</dt>
-        <dd>If you're going through a hub or dock, try a port on the computer itself.</dd>
-        <dt>Connect one station at a time</dt>
-        <dd>The tool won't send while more than one is connected.</dd>
-      </dl>
-      <form method="dialog" class="dialog-actions"><button class="primary" autofocus>OK</button></form>
-    </dialog>
-    <dialog id="send-result" class="dialog">
-      <p id="send-summary"></p>
-      <div id="send-guide" hidden>
-        <p id="send-guide-intro"></p>
-        <dl>
-          <dt>UPDATA SUCCESS! Please unplug USB</dt><dd>Installed. Unplug it, then check About → AppVER and your theme.</dd>
-          <dt>Still USB ON after a minute</dt><dd>It didn't take the file. Unplug, reconnect, and send again.</dd>
-          <dt>Any error message</dt><dd>The install failed. Reconnect and send stock firmware to recover.</dd>
-        </dl>
-      </div>
-      <form method="dialog" class="dialog-actions"><button id="send-manual" type="button" class="quiet" hidden>Copy it by hand instead</button><button class="primary" autofocus>OK</button></form>
-    </dialog>
-  </div>
-  <fieldset id="preview-panel">
-    <legend>Preview</legend>
-    <div class="tabs" id="states" role="tablist" aria-label="Simulated station state"></div>
-    <div class="screen loading" id="screen">
-      <div class="lcd">
-        <img id="preview" alt="Emulated TC22 display" width="320" height="240">
-        <div class="busy" aria-hidden="true"><div class="spinner"></div></div>
-      </div>
-    </div>
-    <p id="message" class="error" role="alert"></p>
-  </fieldset>
+    </section>
+  </aside>
 </main>
+<footer id="actions" class="actions" hidden>
+  <p id="station" class="station" role="status"></p>
+  <button id="station-help" type="button" class="quiet">I did, it's not working.</button>
+  <button id="reset" type="button" class="quiet" title="Forget your saved changes and start from the stock theme">Reset to defaults</button>
+  <button id="download" type="button" class="secondary" disabled>Save file</button>
+  <button id="send" type="button" class="primary" disabled>Send to station</button>
+</footer>
+</div>
+<dialog id="station-help-dialog" class="dialog" aria-labelledby="station-help-title">
+  <h2 id="station-help-title">Station not showing up?</h2>
+  <dl>
+    <dt>Try a USB-A cable</dt>
+    <dd>Many USB-C to USB-C cables don't work with the station. Use a USB-A to USB-C cable, or add a USB-A adapter. Charge-only cables won't work either.</dd>
+    <dt>Use the front port</dt>
+    <dd>The station takes updates through its front USB-C port.</dd>
+    <dt>Wait for USB ON</dt>
+    <dd>The station shows USB ON when it's ready. If it doesn't, try again with the station's power switch off.</dd>
+    <dt>Plug straight into this computer</dt>
+    <dd>If you're going through a hub or dock, try a port on the computer itself.</dd>
+    <dt>Connect one station at a time</dt>
+    <dd>The tool won't send while more than one is connected.</dd>
+  </dl>
+  <form method="dialog" class="dialog-actions"><button class="primary" autofocus>OK</button></form>
+</dialog>
+<dialog id="send-result" class="dialog">
+  <p id="send-summary"></p>
+  <div id="send-guide" hidden>
+    <p id="send-guide-intro"></p>
+    <dl>
+      <dt>UPDATA SUCCESS! Please unplug USB</dt><dd>Installed. Unplug it, then check About → AppVER and your theme.</dd>
+      <dt>Still USB ON after a minute</dt><dd>It didn't take the file. Unplug, reconnect, and send again.</dd>
+      <dt>Any error message</dt><dd>The install failed. Reconnect and send stock firmware to recover.</dd>
+    </dl>
+  </div>
+  <form method="dialog" class="dialog-actions"><button id="send-manual" type="button" class="quiet" hidden>Copy it by hand instead</button><button class="primary" autofocus>OK</button></form>
+</dialog>
 <script>
   const descriptions = {
-    work: ["Work", "Temperature, logo, power %, and No tool and error headings"],
+    work: ["Work", "Temperature, logo, power, faults"],
     sleep: ["Sleep", "Sleeping temperature and status"],
-    shutdown: ["Shutdown", "Shutdown and scalding-protection status"],
-    info: ["Information", "Supporting text, such as setpoint or instructions"],
+    shutdown: ["Shutdown", "Shutdown and scalding protection"],
+    info: ["Information", "Setpoint and instructions"],
   };
   const byId = id => document.getElementById(id);
   const controls = {};
-  let image = null, imageName = "", uploadRequest = 0, revision = 0, timer, frameURL;
+  let image = null, imageName = "", imageType = "", uploadRequest = 0, revision = 0;
   let loadingImage = false;
   let restored = false;  // don't save until saved settings have been loaded, or defaults would overwrite them
   let currentState = 0, stateNames = [], stateIds = [];  // tab position -> firmware state number
   let firmwareVersion = "";
-  const fillKind = () => document.querySelector("input[name=fill-kind]:checked").value;
-
-  function selectState(index, focus = false) {
-    currentState = index;
-    byId("states").querySelectorAll("button").forEach((tab, i) => {
-      tab.setAttribute("aria-selected", String(i === index));
-      tab.tabIndex = i === index ? 0 : -1;
-      if (focus && i === index) tab.focus();
-      if (i === index) tab.scrollIntoView({block: "nearest", inline: "nearest"});
-    });
-    update();
-  }
-
-  function updateTabFade() {
-    const tabs = byId("states");
-    tabs.classList.toggle("more-start", tabs.scrollLeft > 1);
-    tabs.classList.toggle("more-end", tabs.scrollLeft + tabs.clientWidth < tabs.scrollWidth - 1);
-  }
-  byId("states").addEventListener("scroll", updateTabFade, {passive: true});
-  new ResizeObserver(updateTabFade).observe(byId("states"));
-
-  function buildTabs(names) {
-    stateNames = names;
-    names.forEach((name, index) => {
-      const tab = Object.assign(document.createElement("button"), {type: "button", textContent: name});
-      tab.setAttribute("role", "tab");
-      tab.setAttribute("aria-controls", "screen");
-      tab.addEventListener("click", () => selectState(index));
-      tab.addEventListener("keydown", event => {
-        const step = {ArrowRight: 1, ArrowLeft: -1}[event.key];
-        if (!step) return;
-        event.preventDefault();
-        selectState((index + step + names.length) % names.length, true);
-      });
-      byId("states").append(tab);
-    });
-    selectState(0);
-    updateTabFade();
-  }
+  let kind = "photo";  // background: photo, solid, linear or radial
+  let center = [50, 50], angle = 180;
+  const pattern = {on: false, kind: "grid", opacity: 25, size: 16, image: null, imageName: ""};
   const preview = byId("preview");
   const download = byId("download");
   const upload = byId("upload");
-  // Photo / Color tabs, exposed with a .value like the dropdown they replaced.
-  const backgroundType = {
-    get value() { return document.querySelector("input[name=bg-type]:checked").value; },
-    set value(kind) { document.querySelector(`input[name=bg-type][value="${kind}"]`).checked = true; },
-  };
+
   // A color well: a button with a .value like <input type=color>, opening the stop picker.
   function colorField(button, value) {
     let current = value;
     Object.defineProperty(button, "value", {
       get: () => current,
-      set: hex => { current = hex; button.style.setProperty("--value", hex); },
+      set: hex => {
+        current = hex;
+        button.style.setProperty("--value", hex);
+        const code = button.parentElement?.querySelector("code");
+        if (code) code.textContent = hex.toUpperCase();
+      },
     });
     button.value = value;
     button.addEventListener("click", () => popField === button ? closePicker() : openFieldPicker(button));
     return button;
   }
   const solid = colorField(byId("solid"), "#000000");
+  solid.value = solid.value;  // fill in its hex label
 
-  // Progress shows as a spinner over the preview; only errors appear as text.
-  function busy() {
-    byId("message").textContent = "";
-    byId("screen").classList.add("loading");
-  }
-  function done() {
-    byId("message").textContent = "";
-    byId("screen").classList.remove("loading");
-  }
-  function status(text, error = false) {
-    byId("screen").classList.remove("loading");
+  function status(text) {
     byId("message").textContent = text;
-    byId("message").classList.toggle("error", error);
   }
+
+  // ---- What the browser sends to be drawn ----
+  const colors = () => Object.fromEntries(Object.entries(controls).map(([name, field]) => [name, field.value]));
 
   function backgroundFill() {
-    const kind = fillKind();
     if (kind === "solid") return {kind, color: solid.value};
     const fill = {kind, stops: sortedStops().map(({color, position}) => ({color, position}))};
-    if (kind === "linear") {
-      fill.angle = Number(byId("angle").value);
-    } else {
-      fill.center = [Number(byId("center-x").value), Number(byId("center-y").value)];
-      fill.shape = byId("shape").value;
-    }
+    if (kind === "linear") fill.angle = angle;
+    else Object.assign(fill, {center: [...center], shape: "ellipse"});
     return fill;
   }
 
+  function patternSettings() {
+    if (!pattern.on || (pattern.kind === "image" && !pattern.image)) return null;
+    const settings = {kind: pattern.kind, opacity: pattern.opacity, size: pattern.size};
+    if (pattern.kind === "image") settings.image = pattern.image;
+    return settings;
+  }
+
   function settings() {
-    const isColor = backgroundType.value === "color";
+    const photo = kind === "photo";
     return {
-      colors: Object.fromEntries(Object.entries(controls).map(([name, field]) => [name, field.value])),
-      image: isColor ? null : image,
-      backgroundFill: isColor ? backgroundFill() : null,
+      colors: colors(),
+      image: photo ? image : null,
+      backgroundFill: photo ? null : backgroundFill(),
       mode: byId("mode").value,
+      pattern: patternSettings(),
       state: stateIds[currentState],
     };
   }
@@ -577,29 +521,203 @@
     return reply.blob();
   }
 
-  function update() {
-    saveState();
-    clearTimeout(timer);
-    const next = ++revision;
-    download.disabled = true;
-    if (loadingImage) return;
-    busy();
-    timer = setTimeout(async () => {
-      try {
-        const frame = await send("/preview", settings());
-        if (revision !== next) return;
-        if (frameURL) URL.revokeObjectURL(frameURL);
-        frameURL = URL.createObjectURL(frame);
-        preview.src = frameURL;
-        preview.alt = `${stateNames[currentState]} firmware preview`;
-        done();
-        download.disabled = false;
-      } catch (error) {
-        if (revision === next) status(error.message, true);
-      }
-    }, 150);
+  // ---- Screens ----
+  // Every screen is drawn in the browser from three layers, so edits show at once: the background,
+  // the pattern, and the firmware's own text and icons for that screen (rendered by the emulator
+  // on black, once per set of text colors). The big screen then swaps in the firmware's complete
+  // frame, rendered with the real background, which is exactly what the station will show.
+  // The emulator runs one screen at a time, so all of this goes through one queue.
+  const layers = [];  // per screen: {key, url} of its text on black
+  let frame = {revision: -1, state: -1, url: null};
+  let checked = {revision: -1, ok: false};  // whether the server accepted the current settings
+  let photoURL = null, stockURL = null, patternImage = null;
+  let working = false, pumpTimer;
+
+  const stopsCss = () => sortedStops().map(s => `${s.color} ${s.position}%`).join(", ");
+  function gradientCss() {
+    return kind === "linear" ? `linear-gradient(${angle}deg, ${stopsCss()})`
+      : `radial-gradient(farthest-corner at ${center[0]}% ${center[1]}%, ${stopsCss()})`;
+  }
+  function backgroundCss() {
+    if (kind === "solid") return solid.value;
+    if (kind !== "photo") return gradientCss();
+    const url = image ? photoURL : stockURL;
+    if (!url) return "#000";
+    const size = image ? {fit: "contain", fill: "cover", stretch: "100% 100%"}[byId("mode").value] : "100% 100%";
+    return `#000 url("${url}") center / ${size} no-repeat`;
   }
 
+  // One tile of a pattern, in screen pixels. Same definitions as pattern_alpha() in tc22_editor.py.
+  const tiles = new Map();
+  function patternTile(name, size) {
+    if (name === "image") {
+      return patternImage && {url: patternImage.url, width: size * 4, height: size * 4 * patternImage.ratio};
+    }
+    const key = `${name}:${size}`;
+    if (tiles.has(key)) return tiles.get(key);
+    let width = size, height = size, alpha;
+    if (name === "grid") alpha = (x, y) => x === 0 || y === 0;
+    else if (name === "dots") alpha = (x, y) => Math.min(1, Math.max(0, 1.7 - Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2)));
+    else if (name === "diagonal") { width = height = Math.max(2, Math.round(size / 2)); alpha = (x, y) => (x + y) % width === 0; }
+    else { width = 1; height = Math.max(2, Math.round(size / 4)); alpha = (x, y) => y === 0; }
+    const canvas = Object.assign(document.createElement("canvas"), {width, height});
+    const context = canvas.getContext("2d");
+    const pixels = context.createImageData(width, height);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        pixels.data.fill(255, i, i + 3);
+        pixels.data[i + 3] = Math.round(255 * Number(alpha(x, y)));
+      }
+    }
+    context.putImageData(pixels, 0, 0);
+    const tile = {url: canvas.toDataURL(), width, height};
+    tiles.set(key, tile);
+    return tile;
+  }
+
+  function paintScreen(screen, index) {
+    const [bg, overlay, text] = screen.children;
+    bg.style.background = backgroundCss();
+    const tile = pattern.on && patternTile(pattern.kind, pattern.size);
+    overlay.hidden = !tile;
+    if (tile) {
+      const scale = screen.clientWidth / 320;
+      overlay.style.backgroundImage = `url("${tile.url}")`;
+      overlay.style.backgroundSize = `${tile.width * scale}px ${tile.height * scale}px`;
+      overlay.style.opacity = pattern.opacity / 100;
+    }
+    const layer = layers[index];
+    text.hidden = !layer?.url;
+    if (layer?.url && text.getAttribute("src") !== layer.url) text.src = layer.url;
+    screen.classList.toggle("pending", !layer?.url);
+  }
+
+  const frameIsCurrent = () => frame.revision === revision && frame.state === currentState && frame.url;
+  function paint() {
+    const screen = byId("screen");
+    paintScreen(screen, currentState);
+    const current = frameIsCurrent();
+    preview.hidden = !current;
+    if (current && preview.getAttribute("src") !== frame.url) {
+      preview.src = frame.url;
+      preview.alt = `${stateNames[currentState]} screen, as the firmware draws it`;
+    }
+    screen.classList.toggle("loading", !current && !layers[currentState]?.url);
+    byId("states").querySelectorAll(".screen").forEach((thumb, index) => paintScreen(thumb, index));
+  }
+
+  function syncButtons() {
+    download.disabled = !(checked.revision === revision && checked.ok);
+  }
+
+  // Any change to the theme: show it now, then have the firmware draw it once things settle.
+  function update() {
+    revision++;
+    saveState();
+    syncButtons();
+    paint();
+    schedule();
+  }
+
+  function schedule(delay = 150) {
+    clearTimeout(pumpTimer);
+    pumpTimer = setTimeout(pump, delay);
+  }
+
+  function nextJob() {
+    if (!stateIds.length) return null;
+    if (!loadingImage && (frame.revision !== revision || frame.state !== currentState)) return renderFrame;
+    const key = JSON.stringify(colors());
+    const order = stateIds.map((_, index) => (currentState + index) % stateIds.length);
+    const index = order.find(i => layers[i]?.key !== key);
+    return index === undefined ? null : () => renderLayer(index, key);
+  }
+
+  async function pump() {
+    if (working) return;
+    working = true;
+    try {
+      for (let job = nextJob(); job; job = nextJob()) await job();
+    } finally {
+      working = false;
+    }
+  }
+
+  async function renderFrame() {
+    const rev = revision, state = currentState, old = frame.url;
+    try {
+      const blob = await send("/preview", settings());
+      frame = {revision: rev, state, url: URL.createObjectURL(blob)};
+      if (rev === revision) { checked = {revision: rev, ok: true}; status(""); }
+    } catch (error) {
+      frame = {revision: rev, state, url: null};
+      if (rev === revision) { checked = {revision: rev, ok: false}; status(error.message); }
+    }
+    syncButtons();
+    paint();
+    if (old) URL.revokeObjectURL(old);
+  }
+
+  async function renderLayer(index, key) {
+    const old = layers[index]?.url;
+    const edits = {colors: JSON.parse(key), image: null, backgroundFill: {kind: "solid", color: "#000000"},
+                   mode: "fit", pattern: null, state: stateIds[index]};
+    try {
+      layers[index] = {key, url: URL.createObjectURL(await send("/preview", edits))};
+    } catch {
+      layers[index] = {key, url: null};
+    }
+    paint();
+    if (old) URL.revokeObjectURL(old);
+  }
+
+  // ---- Screen picker: thumbnails below, and the station's knob ----
+  function selectState(index, focus = false) {
+    currentState = index;
+    byId("states").querySelectorAll("button").forEach((tab, i) => {
+      tab.setAttribute("aria-selected", String(i === index));
+      tab.tabIndex = i === index ? 0 : -1;
+      if (focus && i === index) tab.focus();
+    });
+    saveState();
+    paint();
+    schedule(0);
+  }
+
+  function buildTabs(names) {
+    stateNames = names;
+    names.forEach((name, index) => {
+      const tab = Object.assign(document.createElement("button"), {type: "button"});
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-controls", "screen");
+      tab.innerHTML = `<div class="screen"><div class="bg"></div><div class="pattern"></div><img class="text" alt=""></div><span></span>`;
+      tab.querySelector("span").textContent = name;
+      tab.addEventListener("click", () => selectState(index));
+      tab.addEventListener("keydown", event => {
+        const step = {ArrowRight: 1, ArrowLeft: -1}[event.key];
+        if (!step) return;
+        event.preventDefault();
+        selectState((index + step + names.length) % names.length, true);
+      });
+      byId("states").append(tab);
+    });
+    selectState(0);
+  }
+  byId("knob").addEventListener("click", () => selectState((currentState + 1) % stateNames.length));
+
+  // The station picture fills the stage without overflowing it.
+  function fitStation() {
+    const stage = byId("stage");
+    const wide = matchMedia("(min-width: 900px)").matches;
+    const room = wide ? (stage.clientHeight - 90) * 1600 / 891 : Infinity;
+    const width = Math.max(240, Math.min(stage.clientWidth - 32, room, 1100));
+    byId("station-art").style.width = `${Math.round(width)}px`;
+    paint();
+  }
+  new ResizeObserver(fitStation).observe(byId("stage"));
+
+  // ---- Photo ----
   function encodeFile(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -614,12 +732,12 @@
     try {
       bitmap = await createImageBitmap(file);
     } catch {
-      if (file.size <= 8 * 1024 * 1024) return encodeFile(file);
+      if (file.size <= 8 * 1024 * 1024) return [await encodeFile(file), file.type];
       throw new Error("The browser couldn't open this large image. Try saving it as JPEG or PNG.");
     }
     try {
       const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
-      if (scale === 1 && file.size <= 8 * 1024 * 1024) return encodeFile(file);
+      if (scale === 1 && file.size <= 8 * 1024 * 1024) return [await encodeFile(file), file.type];
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
@@ -627,10 +745,20 @@
       context.imageSmoothingQuality = "high";
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       // JPEG keeps even a high-entropy 2048-pixel image well under the upload limit.
-      return canvas.toDataURL("image/jpeg", 0.95).split(",", 2)[1];
+      return [canvas.toDataURL("image/jpeg", 0.95).split(",", 2)[1], "image/jpeg"];
     } finally {
       bitmap.close();
     }
+  }
+
+  function blobURL(base64, type) {
+    const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+    return URL.createObjectURL(new Blob([bytes], {type: type || "image/jpeg"}));
+  }
+
+  function setPhotoURL() {
+    if (photoURL) URL.revokeObjectURL(photoURL);
+    photoURL = image ? blobURL(image, imageType) : null;
   }
 
   upload.addEventListener("change", async () => {
@@ -638,16 +766,15 @@
     const file = upload.files[0];
     if (!file) return;
     byId("clear").disabled = false;
-    ++revision;
-    clearTimeout(timer);
-    download.disabled = true;
     loadingImage = true;
-    busy();
+    update();
     try {
-      const prepared = await prepareUpload(file);
+      const [prepared, type] = await prepareUpload(file);
       if (request !== uploadRequest) return;
       image = prepared;
+      imageType = type;
       imageName = file.name;
+      setPhotoURL();
       saveImage();
       showImageName();
       loadingImage = false;
@@ -656,53 +783,72 @@
       if (request !== uploadRequest) return;
       loadingImage = false;
       upload.value = "";
-      status(error.message, true);
+      showImageName();
+      status(error.message);
     }
   });
   function clearImage() {
     ++uploadRequest;
     loadingImage = false;
     image = null;
-    imageName = "";
+    imageName = imageType = "";
     upload.value = "";
-    byId("clear").disabled = true;
+    setPhotoURL();
     saveImage();
     showImageName();
   }
   function showImageName() {
-    // A file input can't be refilled after a refresh, so name the saved image instead.
-    const restored = image && !upload.files.length;
-    byId("image-name").hidden = !restored;
-    byId("image-name").textContent = restored ? `Using saved image: ${imageName || "background"}` : "";
+    byId("image-name").textContent = image ? imageName || "Your picture" : "Firmware picture";
+    byId("mode").hidden = byId("mode-label").hidden = !image;  // sizing only applies to your own picture
+    byId("image-name").title = byId("image-name").textContent;
     byId("clear").disabled = !image;
   }
   byId("clear").addEventListener("click", () => {
     clearImage();
     update();
   });
-  function selectBackground() {
-    const isColor = backgroundType.value === "color";
-    byId("photo-options").hidden = isColor;
-    byId("color-options").hidden = !isColor;
-    if (isColor && loadingImage) clearImage();
-    update();
-  }
-  function selectFill() {
-    const kind = fillKind();
-    if (popField === solid) closePicker();
-    byId("solid-row").hidden = kind !== "solid";
-    byId("gradient-options").hidden = kind === "solid";
-    byId("linear-options").hidden = kind !== "linear";
-    byId("radial-options").hidden = kind !== "radial";
-    update();
-  }
+  byId("mode").addEventListener("change", update);
 
-  // ---- Color stops: the same model as CSS, Figma and Photoshop ----
+  // ---- Background kind ----
+  const KINDS = ["photo", "solid", "linear", "radial"];
+  function showKind() {
+    byId("bg-kinds").querySelectorAll("button").forEach(tab => {
+      const selected = tab.dataset.kind === kind;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    });
+    byId("photo-options").hidden = kind !== "photo";
+    byId("solid-row").hidden = kind !== "solid";
+    byId("gradient-options").hidden = kind !== "linear" && kind !== "radial";
+    byId("picker-label").textContent = kind === "linear" ? "Angle" : "Center";
+    drawStops();
+  }
+  function selectKind(next, focus = false) {
+    if (next === kind) return;
+    kind = next;
+    closePicker();
+    if (kind !== "photo" && loadingImage) clearImage();
+    showKind();
+    if (focus) byId("bg-kinds").querySelector(`[data-kind="${kind}"]`).focus();
+    update();
+  }
+  byId("bg-kinds").querySelectorAll("button").forEach(tab => {
+    tab.addEventListener("click", () => selectKind(tab.dataset.kind));
+    tab.addEventListener("keydown", event => {
+      const step = {ArrowRight: 1, ArrowLeft: -1}[event.key];
+      if (!step) return;
+      event.preventDefault();
+      selectKind(KINDS[(KINDS.indexOf(kind) + step + KINDS.length) % KINDS.length], true);
+    });
+  });
+
+  // ---- Color stops: circles on the color line ----
   let stops = [{color: "#1d4ed8", position: 0}, {color: "#000000", position: 100}];
   let selectedStop = stops[0];
   const sortedStops = () => [...stops].sort((a, b) => a.position - b.position);
   const hexToRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
   const rgbToHex = rgb => "#" + rgb.map(v => Math.round(v).toString(16).padStart(2, "0")).join("");
+  const ramp = byId("ramp");
 
   function colorAt(position) {
     const sorted = sortedStops();
@@ -718,40 +864,38 @@
     return sorted[sorted.length - 1].color;
   }
 
-
-  // Markers persist across redraws so dragging keeps pointer capture and focus.
+  // Circles persist across redraws so dragging keeps pointer capture and focus.
   const markerFor = new Map();
 
   function drawStops() {
-    const css = sortedStops().map(s => `${s.color} ${s.position}%`).join(", ");
-    byId("ramp").style.background = `linear-gradient(90deg, ${css})`;
-    drawDial();  // the dial previews the gradient too
+    ramp.style.background = `linear-gradient(90deg, ${stopsCss()})`;
     for (const [stop, marker] of markerFor) {
       if (!stops.includes(stop)) { marker.remove(); markerFor.delete(stop); }
     }
     for (const stop of stops) {
       let marker = markerFor.get(stop);
       if (!marker) {
-        marker = Object.assign(document.createElement("button"), {type: "button", className: "marker"});
+        marker = Object.assign(document.createElement("button"), {type: "button", className: "stop"});
         marker.addEventListener("pointerdown", event => dragStop(event, stop));
         marker.addEventListener("keydown", event => keyStop(event, stop));
         marker.addEventListener("focus", () => { if (selectedStop !== stop) selectStop(stop); });
-        byId("markers").append(marker);
+        ramp.append(marker);
         markerFor.set(stop, marker);
       }
       marker.style.left = `${stop.position}%`;
       marker.style.setProperty("--stop", stop.color);
-      marker.setAttribute("aria-label", `Stop ${stop.color} at ${stop.position}%`);
+      marker.setAttribute("aria-label", `Color ${stop.color} at ${stop.position}%`);
       marker.setAttribute("aria-pressed", String(stop === selectedStop));
     }
     byId("stop-delete").disabled = stops.length <= 2;
     const pop = byId("stop-pop");
     if (!pop.hidden && popStop) {
-      // Sit under the stop, but keep the whole picker inside the bar's width.
-      const width = byId("ramp").offsetWidth, half = pop.offsetWidth / 2;
+      // Sit under the stop, but keep the whole picker inside the line's width.
+      const width = ramp.offsetWidth, half = pop.offsetWidth / 2;
       const x = width * popStop.position / 100;
-      pop.style.left = `${Math.min(width - half, Math.max(half, x))}px`;
+      pop.style.left = `${Math.min(width - half + 10, Math.max(half - 10, x))}px`;
     }
+    drawPicker2d();
   }
 
   function selectStop(stop, focus = false) {
@@ -762,31 +906,38 @@
   }
 
   function positionFrom(event) {
-    const box = byId("ramp").getBoundingClientRect();
+    const box = ramp.getBoundingClientRect();
     return Math.round(Math.min(100, Math.max(0, (event.clientX - box.left) / box.width * 100)));
   }
 
-  function dragStop(event, stop) {
+  // Drag along the line to move; drag well above or below it to remove (when more than two).
+  function dragStop(event, stop, added = false) {
     event.preventDefault();
     const marker = markerFor.get(stop);
     selectStop(stop, true);
     marker.setPointerCapture(event.pointerId);
-    let moved = false;
-    const move = e => {
-      const position = positionFrom(e);
-      if (position === stop.position) return;
-      moved = true;
-      stop.position = position;
-      drawStops();
-    };
+    let moved = false, leaving = false;
     const wasOpen = !byId("stop-pop").hidden && popStop === stop;
     if (!wasOpen) closePicker();
-    const end = event => {
+    const move = e => {
+      const box = ramp.getBoundingClientRect();
+      const nowLeaving = stops.length > 2 && Math.abs(e.clientY - (box.top + box.height / 2)) > 34;
+      const position = positionFrom(e);
+      if (position === stop.position && nowLeaving === leaving) return;
+      moved = true;
+      leaving = nowLeaving;
+      marker.classList.toggle("leaving", leaving);
+      stop.position = position;
+      drawStops();
+      update();
+    };
+    const end = e => {
       marker.removeEventListener("pointermove", move);
       marker.removeEventListener("pointerup", end);
       marker.removeEventListener("pointercancel", end);
-      if (moved) update();  // render once on release; the bar updates live while dragging
-      else if (event.type === "pointerup") wasOpen ? closePicker() : openPicker(stop);  // a click toggles
+      marker.classList.remove("leaving");
+      if (leaving && e.type === "pointerup") removeStop(stop);
+      else if (!moved && !added && e.type === "pointerup") wasOpen ? closePicker() : openPicker(stop);  // a click toggles
     };
     marker.addEventListener("pointermove", move);
     marker.addEventListener("pointerup", end);
@@ -813,12 +964,27 @@
     if (stops.length <= 2) return;
     closePicker();
     stops = stops.filter(s => s !== stop);
-    selectStop(sortedStops()[0]);
+    selectStop(sortedStops()[0], true);
     update();
   }
 
+  ramp.addEventListener("pointerdown", event => {
+    if (event.target !== ramp || stops.length >= 16) return;
+    const position = positionFrom(event);
+    const stop = {color: colorAt(position), position};
+    stops.push(stop);
+    drawStops();
+    update();
+    dragStop(event, stop, true);
+  });
+  byId("reverse").addEventListener("click", () => {
+    stops.forEach(stop => { stop.position = 100 - stop.position; });
+    drawStops();
+    update();
+  });
+
   // ---- Color picker: saturation/brightness square, hue strip, hex ----
-  // One picker serves gradient stops (with Delete) and color wells (solid and text colors).
+  // One picker serves the color stops (with Delete) and the color wells (solid and text colors).
   let popStop = null, popField = null, hsv = [0, 0, 0];
   function hexToHsv(hex) {
     const [r, g, b] = hexToRgb(hex).map(v => v / 255);
@@ -853,7 +1019,7 @@
     selectStop(stop);
     hsv = hexToHsv(stop.color);
     byId("stop-delete").hidden = false;
-    showPicker(byId("ramp").parentElement);
+    showPicker(ramp.parentElement);
     drawStops();
     if (scroll) byId("stop-pop").scrollIntoView({block: "nearest", behavior: "smooth"});
     saveState();
@@ -874,11 +1040,11 @@
     popStop = popField = null;
     saveState();
   }
-  function setPickedColor(render = true) {
+  function setPickedColor() {
     const hex = hsvToHex(hsv);
     if (popStop) { popStop.color = hex; drawStops(); } else popField.value = hex;
     drawPicker();
-    if (render) update();
+    update();
   }
   byId("sv").addEventListener("pointerdown", event => {
     event.preventDefault();
@@ -888,13 +1054,12 @@
       const box = sv.getBoundingClientRect();
       hsv[1] = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
       hsv[2] = 1 - Math.min(1, Math.max(0, (e.clientY - box.top) / box.height));
-      setPickedColor(false);  // the swatch follows live; the screen renders on release
+      setPickedColor();
     };
     const end = () => {
       sv.removeEventListener("pointermove", pick);
       sv.removeEventListener("pointerup", end);
       sv.removeEventListener("pointercancel", end);
-      update();
     };
     pick(event);
     sv.addEventListener("pointermove", pick);
@@ -915,7 +1080,7 @@
   byId("stop-delete").addEventListener("click", () => removeStop(popStop));
   document.addEventListener("pointerdown", event => {
     if (byId("stop-pop").hidden) return;
-    if (byId("stop-pop").contains(event.target) || byId("markers").contains(event.target)) return;
+    if (byId("stop-pop").contains(event.target) || ramp.contains(event.target)) return;
     if (popField?.contains(event.target)) return;  // its own click toggles it
     closePicker();
   });
@@ -927,105 +1092,187 @@
     }
   });
 
-  byId("ramp").addEventListener("click", event => {
-    if (stops.length >= 16) return;
-    const position = positionFrom(event);
-    const stop = {color: colorAt(position), position};
-    stops.push(stop);
-    selectStop(stop, true);
+  // ---- Center (radial) or angle (linear) picker ----
+  const picker = byId("picker");
+  const SNAP = 4;  // percent for the center, degrees for the angle
+  function drawPicker2d() {
+    if (kind !== "linear" && kind !== "radial") return;
+    picker.style.background = gradientCss();
+    if (kind === "linear") {
+      const radians = angle * Math.PI / 180;
+      picker.innerHTML = `<span class="ring"></span><span class="arm" style="transform: rotate(${angle - 90}deg)"></span>`
+        + `<span class="dot" style="left: calc(50% + ${Math.sin(radians) * 60}px); top: calc(50% - ${Math.cos(radians) * 60}px)"></span>`
+        + `<span class="readout${angle % 45 ? "" : " on"}">${angle}°</span>`;
+      picker.setAttribute("aria-label", `Gradient angle, ${angle} degrees. Arrow keys turn it; Shift turns it 15 degrees.`);
+    } else {
+      const [x, y] = center;
+      picker.innerHTML = `<span class="guide v${x === 50 ? " on" : ""}"></span><span class="guide h${y === 50 ? " on" : ""}"></span>`
+        + `<span class="hair v" style="left: ${x}%"></span><span class="hair h" style="top: ${y}%"></span>`
+        + `<span class="dot" style="left: ${x}%; top: ${y}%"></span><span class="readout">${x}%, ${y}%</span>`;
+      picker.setAttribute("aria-label", `Gradient center, ${x}% across and ${y}% down. Arrow keys move it; Shift moves it 10.`);
+    }
+  }
+  const snapTo = (value, target) => Math.abs(value - target) <= SNAP ? target : value;
+  // Dragging snaps to the middle lines (or every 45°); hold Option or Alt to place it freely.
+  function pickAt(event) {
+    const box = picker.getBoundingClientRect();
+    if (kind === "linear") {
+      const dx = event.clientX - (box.left + box.width / 2), dy = event.clientY - (box.top + box.height / 2);
+      if (Math.hypot(dx, dy) < 3) return;  // too close to the middle to have a direction
+      let degrees = (Math.round(Math.atan2(dx, -dy) * 180 / Math.PI) + 360) % 360;
+      if (!event.altKey) degrees = snapTo(degrees, Math.round(degrees / 45) * 45) % 360;
+      angle = degrees;
+    } else {
+      let x = Math.round(Math.min(100, Math.max(0, (event.clientX - box.left) / box.width * 100)));
+      let y = Math.round(Math.min(100, Math.max(0, (event.clientY - box.top) / box.height * 100)));
+      if (!event.altKey) { x = snapTo(x, 50); y = snapTo(y, 50); }
+      center = [x, y];
+    }
+    drawPicker2d();
     update();
-  });
-  byId("reverse").addEventListener("click", () => {
-    stops.forEach(stop => { stop.position = 100 - stop.position; });
-    drawStops();
-    update();
-  });
-
-  // Each slider is paired with a number box; either one drives the other.
-  function pair(name, low, high) {
-    const slider = byId(name), box = byId(`${name}-number`);
-    // Dragging near the middle snaps to 50; arrow keys still step through it.
-    let dragging = false;
-    const snaps = () => dragging && slider.classList.contains("center-slider")
-      && slider.value !== "50" && Math.abs(slider.value - 50) <= 3;
-    slider.addEventListener("pointerdown", () => { dragging = true; });
-    addEventListener("pointerup", () => {
-      if (snaps()) { slider.value = box.value = 50; update(); }  // a click that didn't change the value
-      dragging = false;
-    });
-    slider.addEventListener("input", () => {
-      if (snaps()) slider.value = 50;
-      box.value = slider.value;
-      update();
-    });
-    box.addEventListener("change", () => {
-      const value = Math.round(Number(box.value));
-      slider.value = Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : slider.value;
-      box.value = slider.value;
-      update();
-    });
   }
-  // ---- Angle dial: CSS convention, 0° points up and 90° points right ----
-  function drawDial() {
-    const angle = Number(byId("angle").value);
-    const css = sortedStops().map(s => `${s.color} ${s.position}%`).join(", ");
-    byId("dial").style.background = `linear-gradient(${angle}deg, ${css})`;
-    byId("dial-needle").style.transform = `rotate(${angle}deg)`;
-    byId("dial").setAttribute("aria-valuenow", angle);
-    byId("dial").setAttribute("aria-valuetext", `${angle} degrees`);
-  }
-  function setAngle(degrees, render = true) {
-    const angle = ((Math.round(degrees) % 360) + 360) % 360;
-    byId("angle").value = angle;
-    byId("angle-number").value = angle;
-    drawDial();
-    if (render) update();
-  }
-  byId("dial").addEventListener("pointerdown", event => {
+  picker.addEventListener("pointerdown", event => {
     event.preventDefault();
-    const dial = byId("dial");
-    dial.focus();
-    dial.setPointerCapture(event.pointerId);
-    dial.classList.add("dragging");
-    const aim = e => {
-      const box = dial.getBoundingClientRect();
-      const dx = e.clientX - (box.left + box.width / 2), dy = e.clientY - (box.top + box.height / 2);
-      if (Math.hypot(dx, dy) < 3) return;  // too close to the center to have a direction
-      let angle = Math.atan2(dx, -dy) * 180 / Math.PI;
-      if (e.shiftKey) angle = Math.round(angle / 15) * 15;
-      setAngle(angle, false);  // the dial follows live; the screen renders on release
-    };
+    picker.focus();
+    picker.setPointerCapture(event.pointerId);
+    pickAt(event);
     const end = () => {
-      dial.removeEventListener("pointermove", aim);
-      dial.removeEventListener("pointerup", end);
-      dial.removeEventListener("pointercancel", end);
-      dial.classList.remove("dragging");
-      update();
+      picker.removeEventListener("pointermove", pickAt);
+      picker.removeEventListener("pointerup", end);
+      picker.removeEventListener("pointercancel", end);
     };
-    aim(event);
-    dial.addEventListener("pointermove", aim);
-    dial.addEventListener("pointerup", end);
-    dial.addEventListener("pointercancel", end);
+    picker.addEventListener("pointermove", pickAt);
+    picker.addEventListener("pointerup", end);
+    picker.addEventListener("pointercancel", end);
   });
-  byId("dial").addEventListener("keydown", event => {
-    const step = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1}[event.key];
-    if (!step) return;
+  // Arrow keys stop on the middle lines (or a 45° mark) rather than stepping past them.
+  function nudge(value, step, mark) {
+    const next = Math.min(100, Math.max(0, value + step));
+    return (value < mark && next > mark) || (value > mark && next < mark) ? mark : next;
+  }
+  picker.addEventListener("keydown", event => {
+    const keys = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
+    if (!keys[event.key]) return;
     event.preventDefault();
-    setAngle(Number(byId("angle").value) + step * (event.shiftKey ? 15 : 1));
+    const [dx, dy] = keys[event.key];
+    if (kind === "linear") {
+      const step = (dx || -dy) * (event.shiftKey ? 15 : 1);
+      const mark = step > 0 ? Math.floor(angle / 45) * 45 + 45 : Math.ceil(angle / 45) * 45 - 45;
+      const next = Math.abs(step) < Math.abs(mark - angle) ? angle + step : mark;
+      angle = ((next % 360) + 360) % 360;
+    } else {
+      const step = event.shiftKey ? 10 : 1;
+      center = [dx ? nudge(center[0], dx * step, 50) : center[0], dy ? nudge(center[1], dy * step, 50) : center[1]];
+    }
+    drawPicker2d();
+    update();
   });
-  byId("angle-number").addEventListener("change", () => {
-    const value = Number(byId("angle-number").value);
-    setAngle(Number.isFinite(value) ? value : Number(byId("angle").value));
+  picker.addEventListener("dblclick", () => {
+    if (kind === "linear") angle = 180; else center = [50, 50];
+    drawPicker2d();
+    update();
   });
-  pair("center-x", 0, 100);
-  pair("center-y", 0, 100);
-  byId("shape").addEventListener("change", update);
-  drawStops();
 
-  document.querySelectorAll("input[name=bg-type]").forEach(tab => tab.addEventListener("change", selectBackground));
-  document.querySelectorAll("input[name=fill-kind]").forEach(radio => radio.addEventListener("change", selectFill));
-  solid.addEventListener("input", update);
-  byId("mode").addEventListener("change", update);
+  // ---- Pattern overlay ----
+  const PATTERNS = [["grid", "Grid"], ["dots", "Dots"], ["diagonal", "Diagonal"], ["lines", "Lines"], ["image", "Your image"]];
+  PATTERNS.forEach(([name, label]) => {
+    const button = Object.assign(document.createElement("button"), {type: "button"});
+    button.dataset.kind = name;
+    button.innerHTML = `<span class="swatch"></span><span></span>`;
+    button.lastChild.textContent = label;
+    const swatch = button.firstChild;
+    if (name === "image") swatch.textContent = "+";
+    else {
+      const tile = patternTile(name, 12);
+      swatch.style.backgroundImage = `url("${tile.url}")`;
+      swatch.style.backgroundSize = `${tile.width}px ${tile.height}px`;
+    }
+    // "Your image" asks for a picture the first time, and again when it's already chosen.
+    button.addEventListener("click", () => {
+      if (name === "image" && (!pattern.image || pattern.kind === "image")) { byId("pattern-file").click(); return; }
+      pattern.kind = name;
+      showPattern();
+      update();
+    });
+    byId("patterns").append(button);
+  });
+
+  function showPattern() {
+    byId("pattern-on").setAttribute("aria-checked", String(pattern.on));
+    byId("pattern-options").hidden = !pattern.on;
+    byId("opacity").value = pattern.opacity;
+    byId("pattern-size").value = pattern.size;
+    byId("opacity-out").textContent = `${pattern.opacity}%`;
+    byId("size-out").textContent = `${pattern.size} px`;
+    byId("patterns").querySelectorAll("button").forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.kind === pattern.kind));
+    });
+    const own = byId("patterns").querySelector('[data-kind="image"]');
+    own.firstChild.textContent = patternImage ? "" : "+";
+    own.firstChild.style.background = patternImage ? `#1a3a63 url("${patternImage.url}") center / cover` : "";
+    own.title = pattern.imageName ? `${pattern.imageName} — click to choose another` : "Choose a picture to repeat";
+  }
+
+  // The picture is shrunk here: one tile is at most 256 screen pixels wide.
+  async function preparePattern(file) {
+    const bitmap = await createImageBitmap(file).catch(() => {
+      throw new Error("The browser couldn't open that picture. Try a PNG or JPEG.");
+    });
+    try {
+      const scale = Math.min(1, 256 / bitmap.width, 1024 / bitmap.height);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext("2d");
+      context.imageSmoothingQuality = "high";
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/png").split(",", 2)[1];
+    } finally {
+      bitmap.close();
+    }
+  }
+  function setPatternImage(data) {
+    pattern.image = data;
+    if (!data) { patternImage = null; return Promise.resolve(); }
+    const url = `data:image/png;base64,${data}`;
+    return new Promise(resolve => {
+      const probe = new Image();
+      probe.onload = () => { patternImage = {url, ratio: probe.naturalHeight / probe.naturalWidth}; resolve(); };
+      probe.onerror = () => { patternImage = null; pattern.image = null; resolve(); };
+      probe.src = url;
+    });
+  }
+  byId("pattern-file").addEventListener("change", async () => {
+    const file = byId("pattern-file").files[0];
+    byId("pattern-file").value = "";
+    if (!file) return;
+    try {
+      await setPatternImage(await preparePattern(file));
+      pattern.imageName = file.name;
+      pattern.kind = "image";
+      savePatternImage();
+      showPattern();
+      update();
+    } catch (error) {
+      status(error.message);
+    }
+  });
+  byId("pattern-on").addEventListener("click", () => {
+    pattern.on = !pattern.on;
+    showPattern();
+    update();
+  });
+  byId("opacity").addEventListener("input", () => {
+    pattern.opacity = Number(byId("opacity").value);
+    byId("opacity-out").textContent = `${pattern.opacity}%`;
+    update();
+  });
+  byId("pattern-size").addEventListener("input", () => {
+    pattern.size = Number(byId("pattern-size").value);
+    byId("size-out").textContent = `${pattern.size} px`;
+    update();
+  });
+
   download.addEventListener("click", async () => {
     const current = revision;
     download.disabled = true;
@@ -1037,15 +1284,15 @@
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     } catch (error) {
-      if (revision === current) status(error.message, true);
+      if (revision === current) status(error.message);
     } finally {
-      if (revision === current) download.disabled = false;
+      syncButtons();
     }
   });
 
   // ---- Remember settings and view across refreshes ----
   // Small settings go to localStorage, which writes synchronously and so survives an
-  // immediate refresh. The photo can be megabytes, so it lives in IndexedDB.
+  // immediate refresh. Pictures can be megabytes, so they live in IndexedDB.
   const STORE_KEY = "tc22-editor:v1";
   const hexColor = value => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
   const inRange = (value, low, high) => typeof value === "number" && Number.isFinite(value) && value >= low && value <= high;
@@ -1054,25 +1301,28 @@
   function saveState() {
     if (!restored) return;
     const state = {
-      colors: Object.fromEntries(Object.entries(controls).map(([name, field]) => [name, field.value])),
-      background: backgroundType.value,
+      colors: colors(),
+      background: kind === "photo" ? "photo" : "color",
+      fill: kind === "photo" ? undefined : kind,
       mode: byId("mode").value,
-      fill: fillKind(),
       solid: solid.value,
       stops: stops.map(({color, position}) => ({color, position})),
-      angle: Number(byId("angle").value),
-      center: [Number(byId("center-x").value), Number(byId("center-y").value)],
-      shape: byId("shape").value,
+      angle,
+      center,
+      pattern: {on: pattern.on, kind: pattern.kind, opacity: pattern.opacity, size: pattern.size},
       tab: currentState,
       selectedStop: stops.indexOf(selectedStop),
       pickerOpen: !byId("stop-pop").hidden && popStop === selectedStop,
+      panelScroll: Math.round(document.querySelector("aside").scrollTop),
       scrollY: Math.round(window.scrollY),
     };
     try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {}
   }
   addEventListener("pagehide", saveState);
   let scrollTimer;
-  addEventListener("scroll", () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(saveState, 200); });
+  const saveSoon = () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(saveState, 200); };
+  addEventListener("scroll", saveSoon);
+  document.querySelector("aside").addEventListener("scroll", saveSoon);
 
   function openImageStore() {
     return new Promise((resolve, reject) => {
@@ -1097,8 +1347,13 @@
   }
   function saveImage() {
     if (!restored) return;
-    const value = image ? {data: image, name: imageName} : null;
+    const value = image ? {data: image, name: imageName, type: imageType} : null;
     imageStore("readwrite", store => value ? store.put(value, "image") : store.delete("image")).catch(() => {});
+  }
+  function savePatternImage() {
+    if (!restored) return;
+    const value = pattern.image ? {data: pattern.image, name: pattern.imageName} : null;
+    imageStore("readwrite", store => value ? store.put(value, "pattern") : store.delete("pattern")).catch(() => {});
   }
 
   async function restoreState() {
@@ -1108,29 +1363,38 @@
     for (const [name, field] of Object.entries(controls)) {
       if (hexColor(saved.colors?.[name])) field.value = saved.colors[name];
     }
-    if (["photo", "color"].includes(saved.background)) backgroundType.value = saved.background;
+    if (saved.background === "color") kind = ["solid", "linear", "radial"].includes(saved.fill) ? saved.fill : "solid";
     if (["fit", "fill", "stretch"].includes(saved.mode)) byId("mode").value = saved.mode;
-    const radio = document.querySelector(`input[name=fill-kind][value="${["solid", "linear", "radial"].includes(saved.fill) ? saved.fill : "solid"}"]`);
-    radio.checked = true;
     if (hexColor(saved.solid)) solid.value = saved.solid;
     if (Array.isArray(saved.stops) && saved.stops.length >= 2 && saved.stops.length <= 16
         && saved.stops.every(s => hexColor(s?.color) && inRange(s?.position, 0, 100))) {
       stops = saved.stops.map(({color, position}) => ({color, position: Math.round(position)}));
     }
     selectedStop = stops[saved.selectedStop] ?? stops[0];
-    if (inRange(saved.angle, 0, 359)) setAngle(saved.angle, false);
-    const set = (name, value, low, high) => {
-      if (inRange(value, low, high)) byId(name).value = byId(`${name}-number`).value = Math.round(value);
-    };
-    set("center-x", saved.center?.[0], 0, 100);
-    set("center-y", saved.center?.[1], 0, 100);
-    if (["ellipse", "circle"].includes(saved.shape)) byId("shape").value = saved.shape;
-    if (Number.isInteger(saved.tab) && saved.tab >= 0 && saved.tab < stateNames.length) selectState(saved.tab);
+    if (inRange(saved.angle, 0, 359)) angle = Math.round(saved.angle);
+    if (Array.isArray(saved.center) && saved.center.every(v => inRange(v, 0, 100))) center = saved.center.map(Math.round);
+    const p = saved.pattern;
+    if (p && typeof p === "object") {
+      pattern.on = p.on === true;
+      if (PATTERNS.some(([name]) => name === p.kind)) pattern.kind = p.kind;
+      if (inRange(p.opacity, 0, 100)) pattern.opacity = Math.round(p.opacity);
+      if (inRange(p.size, 8, 64)) pattern.size = Math.round(p.size);
+    }
+    if (Number.isInteger(saved.tab) && saved.tab >= 0 && saved.tab < stateNames.length) currentState = saved.tab;
     try {
       const file = await imageStore("readonly", store => store.get("image"));
-      if (file && typeof file.data === "string") { image = file.data; imageName = file.name || ""; }
+      if (file && typeof file.data === "string") {
+        image = file.data;
+        imageName = file.name || "";
+        imageType = file.type || "";
+        setPhotoURL();
+      }
+      const tile = await imageStore("readonly", store => store.get("pattern"));
+      if (tile && typeof tile.data === "string") {
+        await setPatternImage(tile.data);
+        pattern.imageName = tile.name || "";
+      }
     } catch {}
-    drawStops();
     return saved;
   }
 
@@ -1147,7 +1411,7 @@
     clearTimeout(resetTimer);
     restored = false;  // stop pagehide from saving the current state back
     try { localStorage.removeItem(STORE_KEY); } catch {}
-    try { await imageStore("readwrite", store => store.delete("image")); } catch {}
+    try { await imageStore("readwrite", store => { store.delete("pattern"); return store.delete("image"); }); } catch {}
     scrollTo(0, 0);
     location.reload();
   });
@@ -1165,20 +1429,26 @@
     return reply.json();
   }
 
+  function showEditor(visible) {
+    byId("drop-view").hidden = visible;
+    byId("editor-view").hidden = !visible;
+    byId("top").hidden = !visible;
+    byId("actions").hidden = !visible;
+  }
+
   function showDrop(canCancel) {
     byId("loading").hidden = true;
-    byId("drop-view").hidden = false;
-    byId("editor-view").hidden = true;
-    byId("subtitle").hidden = true;
+    showEditor(false);
     byId("cancel-change").hidden = !canCancel;
     byId("checking").hidden = true;
     byId("dropzone").hidden = false;
   }
 
+  const isFirmware = name => /\.(zip|bin|gbn)$/i.test(name);
   async function chooseFirmware(file) {
     if (!file) return;
     byId("drop-error").textContent = "";
-    if (!/\.(zip|bin|gbn)$/i.test(file.name)) {
+    if (!isFirmware(file.name)) {
       byId("drop-error").textContent = "Choose the firmware download (.zip), a .bin firmware file, or a .gbn theme.";
       return;
     }
@@ -1198,25 +1468,28 @@
   }
 
   byId("firmware-file").addEventListener("change", event => chooseFirmware(event.target.files[0]));
+  // Files dropped anywhere: on the drop screen, or onto the editor to switch firmware.
+  // Always handled here, so a stray drop never navigates away from the editor.
+  const dropTarget = () => byId("drop-view").hidden ? byId("firmware-bar") : byId("dropzone");
   addEventListener("dragover", event => {
-    if (byId("drop-view").hidden) return;
     event.preventDefault();
-    byId("dropzone").classList.add("over");
+    if (event.dataTransfer.types.includes("Files")) dropTarget().classList.add("over");
   });
   addEventListener("dragleave", event => {
-    if (!event.relatedTarget) byId("dropzone").classList.remove("over");
+    if (!event.relatedTarget) dropTarget().classList.remove("over");
   });
   addEventListener("drop", event => {
-    if (byId("drop-view").hidden) return;
     event.preventDefault();
-    byId("dropzone").classList.remove("over");
-    chooseFirmware(event.dataTransfer.files[0]);
+    dropTarget().classList.remove("over");
+    const file = event.dataTransfer.files[0];
+    if (!file || !byId("loading").hidden) return;
+    if (!byId("drop-view").hidden) chooseFirmware(file);
+    else if (isFirmware(file.name)) { showDrop(true); chooseFirmware(file); }
   });
   byId("change-firmware").addEventListener("click", () => showDrop(true));
   byId("cancel-change").addEventListener("click", () => {
-    byId("drop-view").hidden = true;
-    byId("editor-view").hidden = false;
-    byId("subtitle").hidden = false;
+    showEditor(true);
+    fitStation();
   });
 
   // ---- Step 3: transfer to the station ----
@@ -1292,6 +1565,11 @@
       parts.unshift(spinner);
     }
     line.replaceChildren(...parts);
+    // The header keeps a short version in view.
+    const chip = byId("station-chip");
+    chip.className = `chip ${kind === "waiting" ? "" : kind}`;
+    chip.textContent = {connected: "Station connected", waiting: "Checking the station…", problem: "Station problem"}[kind]
+      || (sentWaiting ? "Sent" : "No station");
   }
 
   async function checkStation() {
@@ -1423,15 +1701,13 @@
   }
 
   async function startEditor(initial) {
-      byId("drop-view").hidden = true;
-      byId("editor-view").hidden = false;
-      byId("subtitle").hidden = false;
+      showEditor(true);
       byId("firmware-name").textContent = initial.name;
       byId("firmware-name").title = initial.name;
       for (const [name, value] of Object.entries(initial.colors)) {
         const [title, detail] = descriptions[name];
-        const label = document.createElement("div");
-        label.className = "color";
+        const row = document.createElement("div");
+        row.className = "color";
         const input = Object.assign(document.createElement("button"), {type: "button", className: "color-field"});
         input.append(document.createElement("span"));
         input.setAttribute("aria-label", title);
@@ -1443,24 +1719,33 @@
         const description = document.createElement("small");
         description.textContent = detail;
         text.append(description);
-        label.append(input, text);
-        byId("colors").append(label);
+        row.append(input, text, document.createElement("code"));
+        byId("colors").append(row);
+        input.value = value;  // now that it has a hex label
       }
       stateIds = initial.stateIds;
       buildTabs(initial.states);
       firmwareVersion = initial.version;
       byId("firmware-version").textContent = firmwareVersion;
+      try {
+        const reply = await fetch("/background.png");
+        if (reply.ok) stockURL = URL.createObjectURL(await reply.blob());
+      } catch {}
       const saved = await restoreState();
-      selectFill();  // show the controls for the restored color style
-      selectBackground();
+      showKind();
+      showPattern();
       showImageName();
       restored = true;
-      if (saved?.pickerOpen && stops.includes(selectedStop) && fillKind() !== "solid"
-          && backgroundType.value === "color") {
+      selectState(currentState);
+      if (saved?.pickerOpen && stops.includes(selectedStop) && (kind === "linear" || kind === "radial")) {
         openPicker(selectedStop, false);
       }
-      requestAnimationFrame(() => scrollTo(0, inRange(saved?.scrollY, 0, 1e6) ? saved.scrollY : 0));
-      saveState();
+      requestAnimationFrame(() => {
+        fitStation();
+        document.querySelector("aside").scrollTop = inRange(saved?.panelScroll, 0, 1e6) ? saved.panelScroll : 0;
+        scrollTo(0, inRange(saved?.scrollY, 0, 1e6) ? saved.scrollY : 0);
+      });
+      update();
       checkStation();
   }
 

@@ -38,6 +38,7 @@ for %%F in (
   "tc22_layout.py"
   "tc22_preview.py"
   "tc22_replay_image.py"
+  "tc22_station.webp"
   "tc22_theme.py"
   "tc22_windows.py"
 ) do (

@@ -30,7 +30,8 @@ from tc22_theme import (
 )
 
 MAX_IMAGE = 8 * 1024 * 1024
-MAX_REQUEST = MAX_IMAGE * 4 // 3 + 4096
+MAX_PATTERN_IMAGE = 512 * 1024  # the browser shrinks a pattern tile to at most 256 pixels wide
+MAX_REQUEST = (MAX_IMAGE + MAX_PATTERN_IMAGE) * 4 // 3 + 4096
 MAX_FIRMWARE = 1024 * 1024
 MAX_UPLOAD = 16 * 1024 * 1024  # a downloaded zip can carry notes alongside the firmware
 MODES = ("fit", "fill", "stretch")
@@ -96,7 +97,84 @@ def stop_color(stops, t):
     return stops[-1][1]
 
 
-def gradient_pixels(fill):
+PATTERNS = ("grid", "dots", "diagonal", "lines", "image")
+
+
+def pattern_alpha(kind, size):
+    """One tile of a built-in pattern as (width, height, alpha bytes), in screen pixels.
+
+    The browser draws its live preview from the same definitions, so keep them in step
+    with patternTile() in tc22_editor.html.
+    """
+    if kind == "grid":
+        return size, size, bytes(255 if x == 0 or y == 0 else 0 for y in range(size) for x in range(size))
+    if kind == "dots":
+        middle = size / 2
+        return size, size, bytes(
+            round(255 * min(1, max(0, 1.7 - math.hypot(x + 0.5 - middle, y + 0.5 - middle))))
+            for y in range(size) for x in range(size)
+        )
+    if kind == "diagonal":
+        step = max(2, round(size / 2))
+        return step, step, bytes(255 if (x + y) % step == 0 else 0 for y in range(step) for x in range(step))
+    step = max(2, round(size / 4))  # lines
+    return 1, step, bytes(255 if y == 0 else 0 for y in range(step))
+
+
+def pattern_overlay(pattern):
+    """The pattern as a full-screen RGBA layer, its opacity already applied, or None."""
+    if pattern is None:
+        return None
+    if not isinstance(pattern, dict) or pattern.get("kind") not in PATTERNS:
+        raise ValueError("unknown background pattern")
+    opacity = number(pattern.get("opacity"), 0, 100, "pattern opacity") / 100
+    size = pattern.get("size")
+    if type(size) is not int or not 8 <= size <= 64:
+        raise ValueError("pattern size must be 8–64")
+    from PIL import Image, ImageOps
+
+    if pattern["kind"] == "image":
+        encoded = pattern.get("image")
+        if not isinstance(encoded, str):
+            raise ValueError("choose an image for the pattern")
+        data = base64.b64decode(encoded, validate=True)
+        if len(data) > MAX_PATTERN_IMAGE:
+            raise ValueError("use a smaller pattern image")
+        with Image.open(io.BytesIO(data)) as source:
+            if source.width * source.height > 4_000_000:
+                raise ValueError("use a smaller pattern image")
+            image = ImageOps.exif_transpose(source).convert("RGBA")
+        width = size * 4
+        tile = image.resize((width, max(1, round(image.height * width / image.width))), Image.Resampling.LANCZOS)
+    else:
+        width, height, alpha = pattern_alpha(pattern["kind"], size)
+        tile = Image.new("RGBA", (width, height), "white")
+        tile.putalpha(Image.frombytes("L", (width, height), alpha))
+    layer = Image.new("RGBA", SIZE, (0, 0, 0, 0))
+    for y in range(0, SIZE[1], tile.height):
+        for x in range(0, SIZE[0], tile.width):
+            layer.paste(tile, (x, y))
+    layer.putalpha(layer.getchannel("A").point(lambda value: round(value * opacity)))
+    return layer
+
+
+def with_overlay(image, overlay):
+    """Encode an RGB image as theme pixels, with the pattern drawn over it."""
+    if overlay is not None:
+        image = image.convert("RGBA")
+        image.alpha_composite(overlay)
+    return encode_pixels(image)
+
+
+def decode_pixels(pixels):
+    from PIL import Image
+
+    return Image.frombytes("RGB", SIZE, bytes(
+        channel for (pixel,) in struct.iter_unpack(">H", pixels) for channel in rgb888(pixel)
+    ))
+
+
+def gradient_pixels(fill, overlay=None):
     """Draw a CSS-style gradient as big-endian RGB565, dithered against banding.
 
     Linear: stops lie along a line through the screen center at `angle`
@@ -123,6 +201,8 @@ def gradient_pixels(fill):
             rx = ry = math.hypot(far_x, far_y)
         else:
             rx, ry = far_x * math.sqrt(2), far_y * math.sqrt(2)
+    # Blend the pattern in before dithering, so the overlay doesn't band either.
+    over = list(overlay.getdata()) if overlay is not None else None
     out = bytearray()
     for y in range(height):
         py = y + 0.5 - cy
@@ -133,6 +213,11 @@ def gradient_pixels(fill):
             else:
                 t = math.hypot(px / rx, py / ry)
             color = stop_color(stops, t)
+            if over is not None:
+                *top, alpha = over[y * width + x]
+                if alpha:
+                    mix = alpha / 255
+                    color = tuple(a + (b - a) * mix for a, b in zip(color, top))
             threshold = (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16
             channels = [
                 min(255 // step, int(value / step + threshold)) * step
@@ -142,14 +227,18 @@ def gradient_pixels(fill):
     return bytes(out)
 
 
-def background_fill(fill):
+def background_fill(fill, overlay=None):
     if not isinstance(fill, dict) or fill.get("kind") not in FILLS:
         raise ValueError("unknown background color fill")
     if fill["kind"] == "solid":
         color = fill.get("color")
         if not isinstance(color, str):
             raise ValueError("supply a background color")
-        return struct.pack(">H", parse_color(color)) * (SIZE[0] * SIZE[1])
+        if overlay is None:
+            return struct.pack(">H", parse_color(color)) * (SIZE[0] * SIZE[1])
+        from PIL import Image
+
+        return with_overlay(Image.new("RGB", SIZE, rgb888(parse_color(color))), overlay)
     raw = fill.get("stops")
     if not isinstance(raw, list) or not 2 <= len(raw) <= MAX_STOPS:
         raise ValueError(f"a gradient needs 2–{MAX_STOPS} color stops")
@@ -172,7 +261,7 @@ def background_fill(fill):
         if fill.get("shape", "ellipse") not in SHAPES:
             raise ValueError("radial shape must be ellipse or circle")
         clean["shape"] = fill.get("shape", "ellipse")
-    return gradient_pixels(clean)
+    return gradient_pixels(clean, overlay)
 
 
 def apply_edits(base, edits):
@@ -197,17 +286,20 @@ def apply_edits(base, edits):
         struct.pack_into("<H", payload, COLOR_OFFSET + 2 * index, parse_color(color))
     encoded = edits.get("image")
     fill = edits.get("backgroundFill")
+    overlay = pattern_overlay(edits.get("pattern"))
     if fill is not None:
         if encoded is not None:
             raise ValueError("supply a background color or an image, not both")
-        payload[IMAGE_OFFSET:IMAGE_END] = background_fill(fill)
+        payload[IMAGE_OFFSET:IMAGE_END] = background_fill(fill, overlay)
     elif encoded is not None:
         if not isinstance(encoded, str):
             raise ValueError("invalid image upload")
         data = base64.b64decode(encoded, validate=True)
         if len(data) > MAX_IMAGE:
             raise ValueError("use an image smaller than 8 MiB")
-        payload[IMAGE_OFFSET:IMAGE_END] = encode_pixels(resize_background(data, mode))
+        payload[IMAGE_OFFSET:IMAGE_END] = with_overlay(resize_background(data, mode), overlay)
+    elif overlay is not None:  # the pattern over the firmware's own picture
+        payload[IMAGE_OFFSET:IMAGE_END] = with_overlay(decode_pixels(payload[IMAGE_OFFSET:IMAGE_END]), overlay)
     return payload, state
 
 
@@ -502,6 +594,11 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
     template = Path(__file__).with_suffix(".html").read_bytes()
     favicon_path = Path(__file__).with_name("icons") / "tc22-firmware-tool.ico"
     favicon = favicon_path.read_bytes() if favicon_path.is_file() else None
+    station_path = Path(__file__).with_name("tc22_station.webp")
+    station_picture = station_path.read_bytes() if station_path.is_file() else None
+    # The emulator isn't safe to run on two threads at once, and the browser asks for
+    # several screens in a row.
+    render_lock = threading.Lock()
     windows_transfer_directory = None
     if sys.platform == "win32":
         import tc22_windows
@@ -556,6 +653,11 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
                 self.reply(200, "text/html; charset=utf-8", template)
             elif self.path == "/favicon.ico" and favicon:
                 self.reply(200, "image/x-icon", favicon)
+            elif self.path == "/station.webp" and station_picture:
+                self.reply(200, "image/webp", station_picture)
+            elif self.path == "/background.png" and current["firmware"]:
+                pixels = current["firmware"].base[IMAGE_OFFSET:IMAGE_END]
+                self.reply(200, "image/png", base64.b64decode(png_data(pixels)))
             elif self.path == "/settings":
                 loaded = current["firmware"]
                 settings = loaded.settings() if loaded else {"loaded": False}
@@ -632,7 +734,9 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
                     send_reserved = False
                     self.reply(200, "application/json", json.dumps({"started": True}).encode())
                 else:
-                    png = base64.b64decode(png_data(render(payload, state, 300, 320, loaded.layout)))
+                    with render_lock:
+                        frame = render(payload, state, 300, 320, loaded.layout)
+                    png = base64.b64decode(png_data(frame))
                     self.reply(200, "image/png", png)
             except (BrokenPipeError, ConnectionResetError):
                 return

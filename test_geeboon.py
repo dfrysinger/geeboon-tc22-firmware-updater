@@ -854,6 +854,69 @@ class DropTests(unittest.TestCase):
         self.assertIn('sending["result"] = previous_result', handler)
 
 
+class PatternTests(unittest.TestCase):
+    """The pattern overlay is baked into the theme's background, over any background."""
+
+    def setUp(self):
+        global editor
+        try:
+            import tc22_editor as editor
+        except ImportError as error:  # unicorn missing on this interpreter
+            self.skipTest(str(error))
+        self.base = bytes(editor.IMAGE_END + 16)
+
+    def edits(self, **extra):
+        colors = {name: "#ffffff" for name in editor.EDITABLE_COLORS}
+        return {"colors": colors, "image": None, "backgroundFill": None, "mode": "fit", "state": 0, **extra}
+
+    def pixel(self, payload, x, y):
+        offset = editor.IMAGE_OFFSET + 2 * (y * editor.SIZE[0] + x)
+        return struct.unpack(">H", payload[offset:offset + 2])[0]
+
+    def test_grid_lines_land_on_every_cell_edge(self):
+        payload, _ = editor.apply_edits(self.base, self.edits(
+            backgroundFill={"kind": "solid", "color": "#000000"},
+            pattern={"kind": "grid", "opacity": 100, "size": 16},
+        ))
+        self.assertEqual(self.pixel(payload, 0, 5), 0xFFFF)
+        self.assertEqual(self.pixel(payload, 32, 7), 0xFFFF)
+        self.assertEqual(self.pixel(payload, 5, 48), 0xFFFF)
+        self.assertEqual(self.pixel(payload, 5, 5), 0)
+
+    def test_opacity_blends_toward_the_pattern(self):
+        payload, _ = editor.apply_edits(self.base, self.edits(
+            backgroundFill={"kind": "solid", "color": "#000000"},
+            pattern={"kind": "lines", "opacity": 50, "size": 16},
+        ))
+        line = editor.rgb888(self.pixel(payload, 3, 0))
+        self.assertTrue(all(120 <= channel <= 136 for channel in line), line)
+        self.assertEqual(self.pixel(payload, 3, 1), 0)
+
+    def test_no_pattern_leaves_the_background_alone(self):
+        fill = {"kind": "linear", "stops": [{"color": "#102030", "position": 0},
+                                            {"color": "#405060", "position": 100}], "angle": 90}
+        plain, _ = editor.apply_edits(self.base, self.edits(backgroundFill=fill))
+        clear, _ = editor.apply_edits(self.base, self.edits(
+            backgroundFill=fill, pattern={"kind": "dots", "opacity": 0, "size": 16}))
+        self.assertEqual(plain, clear)
+
+    def test_pattern_goes_over_the_firmware_picture(self):
+        base = bytearray(self.base)
+        base[editor.IMAGE_OFFSET:editor.IMAGE_END] = struct.pack(">H", 0x001F) * (320 * 240)
+        payload, _ = editor.apply_edits(bytes(base), self.edits(
+            pattern={"kind": "grid", "opacity": 100, "size": 8}))
+        self.assertEqual(self.pixel(payload, 8, 3), 0xFFFF)
+        self.assertEqual(self.pixel(payload, 3, 3), 0x001F)
+
+    def test_bad_patterns_are_refused(self):
+        for pattern in ({"kind": "plaid", "opacity": 50, "size": 16},
+                        {"kind": "grid", "opacity": 150, "size": 16},
+                        {"kind": "grid", "opacity": 50, "size": 4},
+                        {"kind": "image", "opacity": 50, "size": 16}):
+            with self.subTest(pattern=pattern), self.assertRaises(ValueError):
+                editor.apply_edits(self.base, self.edits(pattern=pattern))
+
+
 class FakeDisk:
     """Stands in for Win32Disk, recording every call."""
 
