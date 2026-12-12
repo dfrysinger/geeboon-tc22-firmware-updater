@@ -66,6 +66,26 @@ public sealed class WrapperTests
     }
 
     [Fact]
+    public void ThemeAndFirmwareFilesOpenWithThisAppForTheCurrentUser()
+    {
+        var exe = @"C:\Apps\TC22\Unofficial TC22 Firmware Tool.exe";
+        var entries = ThemeFiles.RegistryEntries(exe);
+
+        Assert.Contains((".tc22theme", "", "TC22FirmwareTool.Theme", true), entries);
+        Assert.Contains(
+            (@"TC22FirmwareTool.Theme\shell\open\command", "", $"\"{exe}\" \"%1\"", true),
+            entries);
+        // .gbn becomes ours only if nothing else has it; .zip and .bin only get "Open with".
+        Assert.Contains((".gbn", "", "TC22FirmwareTool.Firmware", false), entries);
+        Assert.Contains((@".zip\OpenWithProgids", "TC22FirmwareTool.Firmware", "", true), entries);
+        Assert.DoesNotContain(entries, entry => entry.Key == ".zip" || entry.Key == ".bin");
+        Assert.True(ThemeFiles.IsTheme(@"C:\Users\me\Downloads\My TC22 theme.TC22THEME"));
+        Assert.False(ThemeFiles.IsTheme(@"C:\Users\me\Downloads\HC24_TC22_1.31.zip"));
+        Assert.True(ThemeFiles.CanOpen(@"C:\Users\me\Downloads\HC24_TC22_1.31.zip"));
+        Assert.False(ThemeFiles.CanOpen(@"C:\Users\me\Downloads\notes.txt"));
+    }
+
+    [Fact]
     public void WebViewDataUsesTheProvidedLocalAppDataRoot()
     {
         var root = Path.Combine("C:", "Users", "fixture", "AppData", "Local");

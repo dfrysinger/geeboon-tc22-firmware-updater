@@ -174,6 +174,13 @@
          background: #1b2530; border: 1px solid #607081; border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 50%); }
   .line-wrap > .pop { top: 26px; }
   div.color > .pop { top: calc(100% + 6px); left: 0; transform: none; }
+  /* Text colors: four swatches across, name and hex under each; the longer description is the tooltip. */
+  #colors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  #colors div.color { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+  #colors .color-field { width: 100%; height: 40px; }
+  #colors .name { display: grid; gap: 1px; font-size: 13px; line-height: 1.25; }
+  #colors code { font-size: 11px; }
+  #colors div.color:nth-child(n+3) > .pop { left: auto; right: 0; }
   .sv { position: relative; height: 130px; border-radius: 6px; cursor: crosshair; touch-action: none;
         background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--hue, 0) 100% 50%)); }
   .sv-knob { position: absolute; width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%;
@@ -1783,6 +1790,17 @@
     if (file) openTheme(file);
   });
   const isTheme = name => /\.tc22theme$/i.test(name);
+  // The Mac and Windows apps call this with a file that was double-clicked or opened with
+  // the app: a theme, or firmware (.gbn, .bin or .zip). False means the editor is still
+  // starting, and the app tries again shortly.
+  window.tc22OpenFile = (name, base64) => {
+    if (!byId("loading").hidden) return false;
+    const file = new File([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], name);
+    if (isTheme(name)) openTheme(file);
+    else if (!byId("drop-view").hidden) chooseFirmware(file);
+    else { showDrop(true); chooseFirmware(file); }
+    return true;
+  };
   const picture = (value, limit) => value && typeof value === "object" && typeof value.data === "string"
     && value.data.length <= limit && /^[A-Za-z0-9+/]+=*$/.test(value.data);
 
@@ -2236,18 +2254,16 @@
         const [title, detail] = descriptions[name];
         const row = document.createElement("div");
         row.className = "color";
+        row.title = `${title}: ${detail}`;
         const input = Object.assign(document.createElement("button"), {type: "button", className: "color-field"});
         input.append(document.createElement("span"));
-        input.setAttribute("aria-label", title);
+        input.setAttribute("aria-label", `${title} text color: ${detail}`);
         input.setAttribute("aria-haspopup", "dialog");
         input.setAttribute("aria-expanded", "false");
         controls[name] = colorField(input, value);
-        const text = document.createElement("span");
-        text.textContent = title;
-        const description = document.createElement("small");
-        description.textContent = detail;
-        text.append(description);
-        row.append(input, text, document.createElement("code"));
+        const text = Object.assign(document.createElement("span"), {className: "name", textContent: title});
+        text.append(document.createElement("code"));
+        row.append(input, text);
         byId("colors").append(row);
         input.value = value;  // now that it has a hex label
       }

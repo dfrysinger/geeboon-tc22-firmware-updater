@@ -23,9 +23,11 @@ internal sealed class MainForm : Form
     private readonly Uri _editorUri = new($"http://127.0.0.1:{EditorPort}/");
     private string _status = "Starting…";
     private bool _loadingPageReady;
+    private string? _pendingFile;  // a theme or firmware file opened from Explorer, waiting for the editor page
 
-    public MainForm(string projectDirectory)
+    public MainForm(string projectDirectory, string? file = null)
     {
+        _pendingFile = file;
         var webViewData = WebViewUserDataFolder(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
         Directory.CreateDirectory(webViewData);
@@ -60,7 +62,11 @@ internal sealed class MainForm : Form
         Controls.Add(_webView);
         Controls.Add(_nativeStatus);
         _nativeStatus.BringToFront();
-        Shown += async (_, _) => await StartAsync();
+        Shown += async (_, _) =>
+        {
+            _ = ThemeFiles.ListenAsync(path => BeginInvoke(() => OpenFile(path)), _closing.Token);
+            await StartAsync();
+        };
         FormClosing += (_, _) =>
         {
             _closing.Cancel();
@@ -101,9 +107,77 @@ internal sealed class MainForm : Form
         }
     }
 
+    // Another launch (a file double-clicked while the app is open) passed its file here.
+    private void OpenFile(string path)
+    {
+        if (WindowState == FormWindowState.Minimized)
+        {
+            WindowState = FormWindowState.Normal;
+        }
+        Activate();
+        if (path.Length > 0)
+        {
+            _pendingFile = path;
+            _ = DeliverFileAsync();
+        }
+    }
+
+    // The page takes it from here (tc22OpenFile in tc22_editor.html). While the editor is
+    // still starting it answers false, and the file is offered again shortly, for up to 30 s.
+    private async Task DeliverFileAsync()
+    {
+        var core = _webView.CoreWebView2;
+        if (_pendingFile is not { } path || core is null ||
+            !Uri.TryCreate(core.Source, UriKind.Absolute, out var source) ||
+            !NavigationPolicy.IsInternal(source, _editorUri))
+        {
+            return;
+        }
+
+        _pendingFile = null;
+        byte[] data;
+        try
+        {
+            if (new FileInfo(path).Length > 20 * 1024 * 1024)
+            {
+                throw new IOException("It's too large.");
+            }
+            data = await File.ReadAllBytesAsync(path);
+        }
+        catch (Exception error)
+        {
+            MessageBox.Show(this, error.Message, $"Couldn't open {Path.GetFileName(path)}",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+
+        try
+        {
+            var script = $"window.tc22OpenFile({JsonSerializer.Serialize(Path.GetFileName(path))}, \"{Convert.ToBase64String(data)}\")";
+            for (var tries = 0; tries < 60 && !_closing.IsCancellationRequested; tries++)
+            {
+                if (await core.ExecuteScriptAsync(script) == "true")
+                {
+                    return;
+                }
+                await Task.Delay(500, _closing.Token);
+            }
+        }
+        catch (Exception) when (_closing.IsCancellationRequested)
+        {
+        }
+    }
+
     private void ConfigureWebView()
     {
         var core = _webView.CoreWebView2;
+        core.NavigationCompleted += async (_, args) =>
+        {
+            if (args.IsSuccess)
+            {
+                await DeliverFileAsync();
+            }
+        };
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = true;
         core.Settings.IsStatusBarEnabled = false;
@@ -146,13 +220,16 @@ internal sealed class MainForm : Form
 
         core.DownloadStarting += (_, args) =>
         {
+            var theme = ThemeFiles.IsTheme(args.ResultFilePath);
             using var dialog = new SaveFileDialog
             {
                 FileName = Path.GetFileName(args.ResultFilePath),
-                Filter = "Geeboon theme (*.gbn)|*.gbn|All files (*.*)|*.*",
+                Filter = theme
+                    ? "TC22 theme (*.tc22theme)|*.tc22theme|All files (*.*)|*.*"
+                    : "Geeboon firmware (*.gbn)|*.gbn|All files (*.*)|*.*",
                 OverwritePrompt = true,
                 AddExtension = true,
-                DefaultExt = "gbn",
+                DefaultExt = theme ? "tc22theme" : "gbn",
             };
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {

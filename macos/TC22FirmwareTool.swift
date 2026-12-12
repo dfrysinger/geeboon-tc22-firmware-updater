@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     var log: FileHandle?
     var output = ""
     var ready = false
+    var pendingFile: URL?  // a theme or firmware file opened from Finder, waiting for the editor page
+    var deliveryTries = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
@@ -44,6 +46,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    // MARK: - Files opened from Finder: themes and firmware
+
+    static let openable: Set<String> = ["tc22theme", "gbn", "bin", "zip"]
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let file = urls.last(where: { Self.openable.contains($0.pathExtension.lowercased()) }) else { return }
+        pendingFile = file
+        deliveryTries = 0
+        window?.makeKeyAndOrderFront(nil)
+        deliverFile()
+    }
+
+    // The page takes it from here (tc22OpenFile in tc22_editor.html). While the editor is
+    // still starting it answers false, and the file is offered again shortly, for up to 30 s.
+    func deliverFile() {
+        guard let file = pendingFile, ready, webView?.url?.host == "127.0.0.1", !webView.isLoading else { return }
+        pendingFile = nil
+        guard let data = try? Data(contentsOf: file), data.count <= 20 * 1024 * 1024 else {
+            let alert = NSAlert()
+            alert.messageText = "Couldn't open \(file.lastPathComponent)"
+            alert.informativeText = "The file couldn't be read, or it's too large."
+            return alert.beginSheetModal(for: window) { _ in }
+        }
+        let name = (try? String(data: JSONEncoder().encode(file.lastPathComponent), encoding: .utf8)) ?? "\"file\""
+        webView.evaluateJavaScript("window.tc22OpenFile(\(name), \"\(data.base64EncodedString())\")") { [weak self] result, _ in
+            guard let self, (result as? Bool) != true, self.pendingFile == nil, self.deliveryTries < 60 else { return }
+            self.deliveryTries += 1
+            self.pendingFile = file
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.deliverFile() }
+        }
+    }
 
     func applicationWillTerminate(_ notification: Notification) {
         if let editor, editor.isRunning {
@@ -142,6 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     // issued then can be dropped, so finish-or-fail of any other page retries it.
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if ready, webView.url?.host != "127.0.0.1" { openEditor() } else { applyStatus() }
+        deliverFile()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
