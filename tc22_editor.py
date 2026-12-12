@@ -30,11 +30,10 @@ from tc22_theme import (
 )
 
 MAX_IMAGE = 8 * 1024 * 1024
-MAX_OVERLAY_IMAGE = 1024 * 1024  # the browser shrinks an overlay picture to at most 320 pixels wide
+MAX_OVERLAY_IMAGE = 2 * 1024 * 1024  # the browser shrinks an overlay picture to at most 640 pixels wide
 MAX_REQUEST = (MAX_IMAGE + MAX_OVERLAY_IMAGE) * 4 // 3 + 4096
 MAX_FIRMWARE = 1024 * 1024
 MAX_UPLOAD = 16 * 1024 * 1024  # a downloaded zip can carry notes alongside the firmware
-MODES = ("fit", "fill", "stretch")
 
 
 class EditorHTTPServer(ThreadingHTTPServer):
@@ -50,28 +49,6 @@ class EditorHTTPServer(ThreadingHTTPServer):
 # renderer on every screen and scanning the code found no use. The editor leaves it
 # at the base package's value instead of offering a control that changes nothing.
 EDITABLE_COLORS = ("work", "sleep", "shutdown", "info")
-
-
-def resize_background(data, mode):
-    from PIL import Image, ImageOps
-
-    with Image.open(io.BytesIO(data)) as source:
-        if source.width * source.height > 20_000_000:
-            raise ValueError("use an image with at most 20 million pixels")
-        image = ImageOps.exif_transpose(source).convert("RGBA")
-    opaque = Image.new("RGBA", image.size, "black")
-    opaque.alpha_composite(image)
-    image = opaque.convert("RGB")
-    scale = Image.Resampling.LANCZOS
-    if mode == "fill":
-        return ImageOps.fit(image, SIZE, method=scale)
-    if mode == "stretch":
-        return image.resize(SIZE, scale)
-    ratio = min(SIZE[0] / image.width, SIZE[1] / image.height)
-    fitted = image.resize((max(1, round(image.width * ratio)), max(1, round(image.height * ratio))), scale)
-    canvas = Image.new("RGB", SIZE, "black")
-    canvas.paste(fitted, ((SIZE[0] - fitted.width) // 2, (SIZE[1] - fitted.height) // 2))
-    return canvas
 
 
 FILLS = ("solid", "linear", "radial")
@@ -155,33 +132,32 @@ def pattern_overlay(pattern):
     return faded(layer, opacity)
 
 
-def picture_overlay(overlay):
-    """A picture placed once (centered on x, y percent) or repeated, as a full-screen RGBA layer, or None.
+MAX_PLACED = 1280  # a picture can be drawn up to four times the screen's width
 
-    The browser draws its live preview with the same placement; keep it in step with
-    overlayCss() in tc22_editor.html.
+
+def placed_picture(data, placement, what):
+    """A picture sized to width x height, centered on x, y (percent of the screen), drawn once or
+    repeated in both directions, with its opacity applied, as a full-screen RGBA layer.
+
+    The background photo and the overlay picture are both placed this way. The browser draws its
+    live preview with the same arithmetic; keep it in step with placedCss() in tc22_editor.html.
     """
-    if overlay is None:
-        return None
-    if not isinstance(overlay, dict) or not isinstance(overlay.get("image"), str):
-        raise ValueError("choose a picture for the overlay")
-    opacity = number(overlay.get("opacity"), 0, 100, "overlay opacity") / 100
-    width = size_in(overlay.get("size"), 8, 320, "overlay size")
-    x = number(overlay.get("x"), 0, 100, "overlay position")
-    y = number(overlay.get("y"), 0, 100, "overlay position")
-    repeat = overlay.get("repeat", False)
+    if not isinstance(placement, dict):
+        raise ValueError(f"supply where to place the {what}")
+    opacity = number(placement.get("opacity"), 0, 100, f"{what} opacity") / 100
+    width = size_in(placement.get("width"), 1, MAX_PLACED, f"{what} width")
+    height = size_in(placement.get("height"), 1, MAX_PLACED, f"{what} height")
+    x = number(placement.get("x"), 0, 100, f"{what} position")
+    y = number(placement.get("y"), 0, 100, f"{what} position")
+    repeat = placement.get("repeat", False)
     if type(repeat) is not bool:
-        raise ValueError("overlay repeat must be true or false")
-    data = base64.b64decode(overlay["image"], validate=True)
-    if len(data) > MAX_OVERLAY_IMAGE:
-        raise ValueError("use a smaller overlay picture")
+        raise ValueError(f"{what} repeat must be true or false")
     from PIL import Image, ImageOps
 
     with Image.open(io.BytesIO(data)) as source:
-        if source.width * source.height > 4_000_000:
-            raise ValueError("use a smaller overlay picture")
+        if source.width * source.height > 20_000_000:
+            raise ValueError(f"use a {what} with at most 20 million pixels")
         image = ImageOps.exif_transpose(source).convert("RGBA")
-    height = max(1, round(image.height * width / image.width))
     tile = image.resize((width, height), Image.Resampling.LANCZOS)
     left = round(SIZE[0] * x / 100 - width / 2)
     top = round(SIZE[1] * y / 100 - height / 2)
@@ -193,6 +169,18 @@ def picture_overlay(overlay):
     else:
         layer.paste(tile, (left, top))
     return faded(layer, opacity)
+
+
+def picture_overlay(overlay):
+    """The overlay picture as a full-screen RGBA layer, or None."""
+    if overlay is None:
+        return None
+    if not isinstance(overlay, dict) or not isinstance(overlay.get("image"), str):
+        raise ValueError("choose a picture for the overlay")
+    data = base64.b64decode(overlay["image"], validate=True)
+    if len(data) > MAX_OVERLAY_IMAGE:
+        raise ValueError("use a smaller overlay picture")
+    return placed_picture(data, overlay, "overlay picture")
 
 
 def overlays(edits):
@@ -319,9 +307,6 @@ def apply_edits(base, edits):
     colors = edits.get("colors")
     if not isinstance(colors, dict) or set(colors) != set(EDITABLE_COLORS):
         raise ValueError(f"supply the {len(EDITABLE_COLORS)} theme text colors")
-    mode = edits.get("mode")
-    if mode not in MODES:
-        raise ValueError("unknown image sizing option")
     state = edits.get("state")
     if type(state) is not int or not 0 <= state < len(STATES):
         raise ValueError("unknown station state")
@@ -346,7 +331,11 @@ def apply_edits(base, edits):
         data = base64.b64decode(encoded, validate=True)
         if len(data) > MAX_IMAGE:
             raise ValueError("use an image smaller than 8 MiB")
-        payload[IMAGE_OFFSET:IMAGE_END] = with_overlay(resize_background(data, mode), overlay)
+        from PIL import Image
+
+        photo = Image.new("RGBA", SIZE, "black")  # what shows around and through the photo
+        photo.alpha_composite(placed_picture(data, edits.get("photo"), "photo"))
+        payload[IMAGE_OFFSET:IMAGE_END] = with_overlay(photo.convert("RGB"), overlay)
     elif overlay is not None:  # the pattern over the firmware's own picture
         payload[IMAGE_OFFSET:IMAGE_END] = with_overlay(decode_pixels(payload[IMAGE_OFFSET:IMAGE_END]), overlay)
     return payload, state

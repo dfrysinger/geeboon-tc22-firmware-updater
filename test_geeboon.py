@@ -867,7 +867,7 @@ class PatternTests(unittest.TestCase):
 
     def edits(self, **extra):
         colors = {name: "#ffffff" for name in editor.EDITABLE_COLORS}
-        return {"colors": colors, "image": None, "backgroundFill": None, "mode": "fit", "state": 0, **extra}
+        return {"colors": colors, "image": None, "backgroundFill": None, "state": 0, **extra}
 
     def pixel(self, payload, x, y):
         offset = editor.IMAGE_OFFSET + 2 * (y * editor.SIZE[0] + x)
@@ -925,7 +925,7 @@ class PatternTests(unittest.TestCase):
     def test_overlay_picture_is_placed_once_around_its_center(self):
         payload, _ = editor.apply_edits(self.base, self.edits(
             backgroundFill={"kind": "solid", "color": "#000000"},
-            overlay={"image": self.picture(10, 10, "#ffffff"), "opacity": 100, "size": 20, "x": 50, "y": 50, "repeat": False},
+            overlay={"image": self.picture(10, 10, "#ffffff"), "opacity": 100, "width": 20, "height": 20, "x": 50, "y": 50, "repeat": False},
         ))
         self.assertEqual(self.pixel(payload, 160, 120), 0xFFFF)
         self.assertEqual(self.pixel(payload, 150, 110), 0xFFFF)  # 20 px square from (150, 110)
@@ -938,10 +938,23 @@ class PatternTests(unittest.TestCase):
         payload, _ = editor.apply_edits(self.base, self.edits(
             backgroundFill={"kind": "solid", "color": "#000000"},
             pattern={"kind": "grid", "opacity": 100, "size": 8},
-            overlay={"image": half, "opacity": 100, "size": 10, "x": 0, "y": 0, "repeat": True},
+            overlay={"image": half, "opacity": 100, "width": 10, "height": 10, "x": 0, "y": 0, "repeat": True},
         ))
         self.assertEqual(self.pixel(payload, 0, 0), 0xF800)
         self.assertEqual(self.pixel(payload, 317, 238), 0xF800)
+
+    def test_photo_is_placed_like_an_overlay_on_black(self):
+        wide = self.picture(40, 20, "#ffffff")
+        photo = {"opacity": 100, "width": 320, "height": 160, "x": 50, "y": 50, "repeat": False}  # fit
+        payload, _ = editor.apply_edits(self.base, self.edits(image=wide, photo=photo))
+        self.assertEqual(self.pixel(payload, 0, 40), 0xFFFF)
+        self.assertEqual(self.pixel(payload, 319, 199), 0xFFFF)
+        self.assertEqual(self.pixel(payload, 160, 39), 0)  # black bars above and below
+        self.assertEqual(self.pixel(payload, 160, 200), 0)
+        half, _ = editor.apply_edits(self.base, self.edits(image=wide, photo={**photo, "opacity": 50}))
+        self.assertTrue(all(120 <= c <= 136 for c in editor.rgb888(self.pixel(half, 160, 120))))
+        with self.assertRaises(ValueError):
+            editor.apply_edits(self.base, self.edits(image=wide))
 
     def test_bad_patterns_are_refused(self):
         for pattern in ({"kind": "plaid", "opacity": 50, "size": 16},
@@ -952,10 +965,11 @@ class PatternTests(unittest.TestCase):
             with self.subTest(pattern=pattern), self.assertRaises(ValueError):
                 editor.apply_edits(self.base, self.edits(pattern=pattern))
         good = self.picture(4, 4, "#ffffff")
-        for overlay in ({"opacity": 50, "size": 40, "x": 50, "y": 50},
-                        {"image": good, "opacity": 50, "size": 400, "x": 50, "y": 50},
-                        {"image": good, "opacity": 50, "size": 40, "x": 150, "y": 50},
-                        {"image": good, "opacity": 50, "size": 40, "x": 50, "y": 50, "repeat": "yes"}):
+        for overlay in ({"opacity": 50, "width": 40, "height": 40, "x": 50, "y": 50},
+                        {"image": good, "opacity": 50, "width": 2000, "height": 40, "x": 50, "y": 50},
+                        {"image": good, "opacity": 50, "width": 40, "x": 50, "y": 50},
+                        {"image": good, "opacity": 50, "width": 40, "height": 40, "x": 150, "y": 50},
+                        {"image": good, "opacity": 50, "width": 40, "height": 40, "x": 50, "y": 50, "repeat": "yes"}):
             with self.subTest(overlay=overlay), self.assertRaises(ValueError):
                 editor.apply_edits(self.base, self.edits(overlay=overlay))
 
