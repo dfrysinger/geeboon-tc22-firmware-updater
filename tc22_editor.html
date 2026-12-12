@@ -16,7 +16,10 @@
   div.color small { display: block; }
   [hidden] { display: none !important; }
   .image-name { display: block; margin: -2px 0 6px; overflow-wrap: anywhere; }
-  .actions { display: flex; align-items: center; gap: 14px; margin-top: 4px; }
+  /* The send button keeps one line; when squeezed, both links move together below it. */
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 4px; }
+  .actions .primary { flex: none; white-space: nowrap; }
+  .actions .links { display: flex; flex: 1 0 auto; align-items: center; gap: 14px; }
   .actions .quiet { white-space: nowrap; }
   .actions.sending .quiet { display: none; }  /* nothing else to do mid-send */
   /* Buttons: one filled primary action, quiet secondary ones. */
@@ -42,6 +45,7 @@
   .quiet:disabled { opacity: 0.45; cursor: default; }
   .quiet:hover:not(:disabled) { color: #eef3f8; text-decoration: underline; text-underline-offset: 3px; }
   .quiet.confirm { color: #ffb4b4; text-decoration: none; border-color: #5c3a40; padding: 8px 12px; }
+  #download { margin-left: -7px; }  /* text lines up with the send button when the links wrap below it */
   #reset { margin-left: auto; margin-right: -6px; color: #f08c8c; }
   #reset:hover { color: #ffb4b4; }
   .fill-kinds { display: flex; gap: 8px; margin: 10px 0 4px; }
@@ -403,8 +407,8 @@
     </fieldset>
     <div class="actions">
       <button id="send" type="button" class="primary" disabled>Send to station</button>
-      <button id="download" type="button" class="quiet" disabled>Save file</button>
-      <button id="reset" type="button" class="quiet" title="Forget your saved changes and start from the stock theme">Reset to defaults</button>
+      <span class="links"><button id="download" type="button" class="quiet" disabled>Save file</button>
+      <button id="reset" type="button" class="quiet" title="Forget your saved changes and start from the stock theme">Reset to defaults</button></span>
     </div>
     <p id="station" class="station" role="status"></p>
     <button id="station-help" type="button" class="quiet">I did, it's not working.</button>
