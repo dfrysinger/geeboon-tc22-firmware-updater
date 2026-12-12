@@ -320,6 +320,24 @@ def background_fill(fill, overlay=None):
     return gradient_pixels(clean, overlay)
 
 
+def matte_png(on_black, on_white):
+    """The firmware's text and icons alone, with transparency, from one screen drawn on black and on white.
+
+    Each pixel is color × alpha over black and color × alpha + (1 − alpha) over white, so the
+    difference gives the alpha and the black frame is the color already multiplied by it.
+    """
+    from PIL import Image, ImageChops
+
+    black = Image.open(io.BytesIO(base64.b64decode(png_data(on_black)))).convert("RGB")
+    white = Image.open(io.BytesIO(base64.b64decode(png_data(on_white)))).convert("RGB")
+    seen = ImageChops.subtract(white, black).convert("L")  # how much background shows through
+    alpha = ImageChops.invert(seen).point(lambda value: 0 if value < 12 else value)
+    layer = Image.merge("RGBa", (*black.split(), alpha)).convert("RGBA")
+    png = io.BytesIO()
+    layer.save(png, format="PNG")
+    return png.getvalue()
+
+
 def apply_edits(base, edits):
     if not isinstance(edits, dict):
         raise ValueError("expected theme settings")
@@ -778,7 +796,9 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
                         tc22_windows.clear_staged_package(
                             current["windows_transfer_directory"]
                         )
-                payload, state = apply_edits(loaded.base, json.loads(self.rfile.read(length)))
+                edits = json.loads(self.rfile.read(length))
+                matte = isinstance(edits, dict) and edits.pop("matte", False) is True and self.path == "/preview"
+                payload, state = apply_edits(loaded.base, edits)
                 if state not in loaded.states:
                     raise ValueError("this firmware has no such screen")
                 if self.path == "/export":
@@ -799,7 +819,13 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
                 else:
                     with render_lock:
                         frame = render(payload, state, 300, 320, loaded.layout)
-                    png = base64.b64decode(png_data(frame))
+                        if matte:  # the same screen on white too, to tell the text and icons from the background
+                            edits["backgroundFill"] = {"kind": "solid", "color": "#ffffff"}
+                            on_white = render(apply_edits(loaded.base, edits)[0], state, 300, 320, loaded.layout)
+                    if matte:
+                        png = matte_png(frame, on_white)
+                    else:
+                        png = base64.b64decode(png_data(frame))
                     self.reply(200, "image/png", png)
             except (BrokenPipeError, ConnectionResetError):
                 return

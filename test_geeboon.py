@@ -865,6 +865,20 @@ class PatternTests(unittest.TestCase):
             self.skipTest(str(error))
         self.base = bytes(editor.IMAGE_END + 16)
 
+    def test_text_layer_keeps_dark_text_and_drops_the_background(self):
+        from PIL import Image
+        count = 320 * 240
+        # Big-endian RGB565 frames: pixel 0 is dark text (#2b2118-ish), the rest is background.
+        text = struct.pack(">H", 0x2903)
+        on_black = text + b"\x00\x00" * (count - 1)
+        on_white = text + b"\xff\xff" * (count - 1)
+        layer = Image.open(io.BytesIO(editor.matte_png(on_black, on_white)))
+        self.assertEqual(layer.mode, "RGBA")
+        red, green, blue, alpha = layer.getpixel((0, 0))
+        self.assertEqual(alpha, 255)
+        self.assertLess(max(red, green, blue), 60)  # still dark, not lost
+        self.assertEqual(layer.getpixel((5, 5))[3], 0)  # background is see-through
+
     def edits(self, **extra):
         colors = {name: "#ffffff" for name in editor.EDITABLE_COLORS}
         return {"colors": colors, "image": None, "backgroundFill": None, "state": 0, **extra}
