@@ -730,20 +730,19 @@
     let width = size, height = size, alpha;
     if (name === "grid") alpha = (x, y) => x === 0 || y === 0;
     else if (name === "dots") alpha = (x, y) => Math.min(1, Math.max(0, 1.7 - Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2)));
-    else if (name === "diagonal") { width = height = Math.max(2, Math.round(size / 2)); alpha = (x, y) => (x + y) % width === 0; }
+    else if (name === "diagonal") alpha = (x, y) => (x + y) % size === 0;
     else if (name === "checker") alpha = (x, y) => (2 * x < size) !== (2 * y < size);
     else if (name === "crosshatch") {
-      width = height = Math.max(2, Math.round(size / 2));
-      alpha = (x, y) => (x + y) % width === 0 || ((x - y) % width + width) % width === 0;
+      alpha = (x, y) => (x + y) % size === 0 || ((x - y) % size + size) % size === 0;
     } else if (name === "waves") {
-      height = Math.max(4, Math.round(size / 2));
+      width = 2 * size;
       const middle = (height - 1) / 2;
-      alpha = (x, y) => Math.max(0, 1 - Math.abs(y - middle - middle * Math.sin(2 * Math.PI * (x + 0.5) / size)));
+      alpha = (x, y) => Math.max(0, 1 - Math.abs(y - middle - middle * Math.sin(2 * Math.PI * (x + 0.5) / width)));
     } else if (name === "plus") {
       const middle = Math.floor(size / 2), arm = Math.max(1, Math.round(size / 6));
       alpha = (x, y) => (x === middle && Math.abs(y - middle) <= arm) || (y === middle && Math.abs(x - middle) <= arm);
     }
-    else { width = 1; height = Math.max(2, Math.round(size / 4)); alpha = (x, y) => y === 0; }
+    else { width = 1; alpha = (x, y) => y === 0; }  // lines
     const canvas = Object.assign(document.createElement("canvas"), {width, height});
     const context = canvas.getContext("2d");
     const pixels = context.createImageData(width, height);
@@ -1742,7 +1741,7 @@
     patternsEnd();
     byId("patterns").querySelectorAll("button").forEach(button => {
       const kind = button.dataset.kind;
-      const tile = FIELD_PATTERNS.includes(kind) ? patternField(kind, 6, patternColor.value, 0, 72, 54) : patternTile(kind, 12, patternColor.value);
+      const tile = FIELD_PATTERNS.includes(kind) ? patternField(kind, 6, patternColor.value, 0, 72, 54) : patternTile(kind, 8, patternColor.value);
       button.firstChild.style.backgroundImage = `url("${tile.url}")`;
       button.firstChild.style.backgroundSize = `${tile.width}px ${tile.height}px`;
     });
@@ -1765,7 +1764,7 @@
   const patternFields = [
     numField(byId("pattern-opacity"), {label: "Opacity", unit: "%", min: 0, max: 100, speed: 0.5,
       get: () => pattern.opacity, set: value => { pattern.opacity = value; update(); }}),
-    numField(byId("pattern-size"), {label: "Size", unit: "px", min: 8, max: 64, speed: 0.25,
+    numField(byId("pattern-size"), {label: "Size", unit: "px", min: 2, max: 64, speed: 0.25,
       get: () => pattern.size, set: value => { pattern.size = value; update(); }}),
     numField(byId("pattern-rotation"), {label: "Angle", unit: "°", min: -180, max: 180, speed: 0.5,
       get: () => pattern.rotation, set: value => { pattern.rotation = value; update(); }}),
@@ -1954,12 +1953,12 @@
     ["Synthwave", {colors: {work: "#fdf5ff", sleep: "#5ee7ff", shutdown: "#ffd166", info: "#ffb3e6"},
       background: "color", fill: "linear", angle: 180,
       stops: [{color: "#120338", position: 0}, {color: "#5b1a8c", position: 60}, {color: "#d1407f", position: 100}],
-      pattern: {on: true, kind: "lines", opacity: 12, size: 16, color: "#ffffff"}}],
+      pattern: {on: true, kind: "lines", opacity: 12, size: 4, color: "#ffffff"}}],
     ["Mono", {colors: {work: "#ffffff", sleep: "#bdbdbd", shutdown: "#e0e0e0", info: "#9e9e9e"},
       background: "color", fill: "solid", solid: "#000000"}],
     ["Paper", {colors: {work: "#2b2118", sleep: "#5b4a36", shutdown: "#8a2f1d", info: "#4a3f33"},
       background: "color", fill: "solid", solid: "#ece3d0",
-      pattern: {on: true, kind: "diagonal", opacity: 10, size: 12, color: "#8a7a5c"}}],
+      pattern: {on: true, kind: "diagonal", opacity: 10, size: 6, color: "#8a7a5c"}}],
     ["Original", {}, "preset-original"],  // the firmware's own theme, always last
   ];
   const library = {items: [], loaded: null};
@@ -1977,6 +1976,12 @@
       // The firmware's own theme sits at the end (libraries started before kept it first).
       const original = library.items.findIndex(item => item.id === "preset-original" || (item.id === "preset-0" && item.name === "Original"));
       if (original >= 0) library.items.push(...library.items.splice(original, 1));
+      // Presets can't be changed, so a preset card always holds the current built-in theme (and
+      // draws a new picture when that changes).
+      for (const item of library.items.filter(isPreset)) {
+        const preset = THEME_PRESETS.find(([name]) => name === item.name);
+        if (preset && JSON.stringify(item.theme) !== JSON.stringify(preset[1])) Object.assign(item, {theme: preset[1], thumb: null});
+      }
       saveLibrary();
     });
     return library.loaded;
@@ -2339,7 +2344,7 @@
       pattern.on = p.on === true;
       if (PATTERNS.some(([name]) => name === p.kind)) pattern.kind = p.kind;
       if (inRange(p.opacity, 0, 100)) pattern.opacity = Math.round(p.opacity);
-      if (inRange(p.size, 8, 64)) pattern.size = Math.round(p.size);
+      if (inRange(p.size, 2, 64)) pattern.size = Math.round(p.size);
       pattern.rotation = inRange(p.rotation, -180, 180) ? Math.round(p.rotation) : 0;
       if (hexColor(p.color)) patternColor.value = p.color;
     }

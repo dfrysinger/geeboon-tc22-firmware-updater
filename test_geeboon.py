@@ -989,6 +989,13 @@ class PatternTests(unittest.TestCase):
                     self.assertEqual(layer.size, (320, 240))
                     self.assertGreater(sum(layer.getchannel("A").histogram()[128:]), 300)  # something is drawn
 
+    def test_size_is_the_spacing_down_to_two_pixels(self):
+        for kind in ("lines", "diagonal", "grid"):
+            with self.subTest(kind=kind):
+                alpha = editor.pattern_overlay({"kind": kind, "opacity": 100, "size": 2}).getchannel("A")
+                row = [alpha.getpixel((x, 1)) for x in range(8)] if kind != "lines" else [alpha.getpixel((0, y)) for y in range(8)]
+                self.assertEqual((sorted(row[:2]), row), ([0, 255], row[:2] * 4))  # every other pixel
+
     def test_no_rotation_draws_as_before(self):
         plain = editor.pattern_overlay({"kind": "lines", "opacity": 100, "size": 16})
         self.assertEqual(plain.tobytes(), editor.pattern_overlay({"kind": "lines", "opacity": 100, "size": 16, "rotation": 0}).tobytes())
@@ -1003,7 +1010,7 @@ class PatternTests(unittest.TestCase):
     def test_bad_patterns_are_refused(self):
         for pattern in ({"kind": "plaid", "opacity": 50, "size": 16},
                         {"kind": "grid", "opacity": 150, "size": 16},
-                        {"kind": "grid", "opacity": 50, "size": 4},
+                        {"kind": "grid", "opacity": 50, "size": 1},
                         {"kind": "grid", "opacity": 50, "size": 16, "color": "red"},
                         {"kind": "image", "opacity": 50, "size": 16},
                         {"kind": "grid", "opacity": 50, "size": 16, "rotation": 200},

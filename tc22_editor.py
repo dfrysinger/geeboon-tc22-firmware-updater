@@ -83,7 +83,8 @@ PATTERN_SPAN = 400  # a square this wide covers the 320 x 240 screen turned to a
 
 
 def pattern_alpha(kind, size):
-    """One tile of a built-in pattern as (width, height, alpha bytes), in screen pixels.
+    """One tile of a built-in pattern as (width, height, alpha bytes), in screen pixels. `size` is
+    the pattern's spacing: from one line, dot or square to the next.
 
     The browser draws its live preview from the same definitions, so keep them in step
     with patternTile() in tc22_editor.html.
@@ -97,21 +98,21 @@ def pattern_alpha(kind, size):
             for y in range(size) for x in range(size)
         )
     if kind == "diagonal":
-        step = max(2, round(size / 2))
+        step = size
         return step, step, bytes(255 if (x + y) % step == 0 else 0 for y in range(step) for x in range(step))
     if kind == "checker":
         return size, size, bytes(255 if (2 * x < size) != (2 * y < size) else 0 for y in range(size) for x in range(size))
     if kind == "crosshatch":
-        step = max(2, round(size / 2))
+        step = size
         return step, step, bytes(
             255 if (x + y) % step == 0 or (x - y) % step == 0 else 0 for y in range(step) for x in range(step)
         )
     if kind == "waves":
-        height = max(4, round(size / 2))
+        width, height = 2 * size, size
         middle = (height - 1) / 2
-        return size, height, bytes(
-            round(255 * max(0, 1 - abs(y - middle - middle * math.sin(2 * math.pi * (x + 0.5) / size))))
-            for y in range(height) for x in range(size)
+        return width, height, bytes(
+            round(255 * max(0, 1 - abs(y - middle - middle * math.sin(2 * math.pi * (x + 0.5) / width))))
+            for y in range(height) for x in range(width)
         )
     if kind == "plus":
         middle, arm = size // 2, max(1, round(size / 6))
@@ -119,8 +120,7 @@ def pattern_alpha(kind, size):
             255 if (x == middle and abs(y - middle) <= arm) or (y == middle and abs(x - middle) <= arm) else 0
             for y in range(size) for x in range(size)
         )
-    step = max(2, round(size / 4))  # lines
-    return 1, step, bytes(255 if y == 0 else 0 for y in range(step))
+    return 1, size, bytes(255 if y == 0 else 0 for y in range(size))  # lines
 
 
 def field_alpha(kind, size, rotation):
@@ -157,7 +157,7 @@ def pattern_overlay(pattern):
     if not isinstance(pattern, dict) or pattern.get("kind") not in PATTERNS:
         raise ValueError("unknown background pattern")
     opacity = number(pattern.get("opacity"), 0, 100, "pattern opacity") / 100
-    size = size_in(pattern.get("size"), 8, 64, "pattern size")
+    size = size_in(pattern.get("size"), 2, 64, "pattern size")
     color = pattern.get("color", "#ffffff")
     if not isinstance(color, str) or not re.fullmatch(r"#?[0-9a-fA-F]{6}", color):
         raise ValueError("pattern color must be a hex color like #ffffff")
