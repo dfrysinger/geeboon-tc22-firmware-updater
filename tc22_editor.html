@@ -16,7 +16,6 @@
   header, footer { display: flex; align-items: center; gap: 14px; padding: 12px 20px; background: #141a21; }
   header { border-bottom: 1px solid #222b35; }
   .brand { display: flex; align-items: center; gap: 12px; flex: none; padding-right: 6px; }
-  .brand-icon { flex: none; display: block; }
   .brand strong { display: block; font-size: 16px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #eef3f8; white-space: nowrap; }
   .brand span { display: block; font-size: 13px; color: #93a1ae; white-space: nowrap; }
   .brand .version { font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: #7d8a97; margin-left: 4px; }
@@ -56,7 +55,6 @@
            cursor: pointer; white-space: nowrap; transition: color 120ms; }
   .quiet:disabled { opacity: 0.45; cursor: default; }
   .quiet:hover:not(:disabled) { color: #eef3f8; text-decoration: underline; text-underline-offset: 3px; }
-  .quiet.confirm { color: #ffb4b4; text-decoration: none; border-color: #5c3a40; padding: 8px 12px; }
   .icon { position: relative; display: inline-grid; place-items: center; margin: 0; padding: 0; width: 26px; height: 26px;
           border-radius: 6px; font-size: 15px; line-height: 1; color: #eef3f8; background: #1b2530; border: 1px solid #3a4654; cursor: pointer; }
   .icon:hover:not(:disabled) { border-color: #607081; background: #24303d; }
@@ -173,7 +171,7 @@
   .line-wrap > .pop { top: 26px; }
   div.color > .pop { top: calc(100% + 6px); left: 0; transform: none; }
   /* Theme library: one scrolling row of cards; the delete button shows on hover or focus. */
-  .library { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 10px; margin: 0 -2px;
+  .library { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 3px; margin: 0 -2px;
              scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #3a4757 transparent; }
   .lib-card { position: relative; flex: none; width: 96px; display: grid; gap: 5px; scroll-snap-align: start; }
   .lib-apply { display: block; width: 96px; height: 72px; padding: 0; border: 1px solid #2a3442; border-radius: 8px;
@@ -295,6 +293,7 @@
   .image-edit .lock:hover { background: #1b2530; }
   .image-edit .lock:focus-visible { outline: 2px solid #9de8fa; }
   .picker.small { width: 160px; height: 120px; }
+  #picker { margin: 0 auto; }  /* the gradient's angle dial / center picker sits centered in the panel */
   .picker .art { position: absolute; inset: 0; }
   .picker .bounds { outline: 1px dashed rgb(157 232 250 / 80%); }
   .switch-row { display: flex; align-items: center; justify-content: space-between; color: #93a1ae; }
@@ -308,8 +307,7 @@
   .actions.sending .quiet, .actions.sending #download { display: none; }  /* nothing else to do mid-send */
   #open-theme, #save-theme { color: #bfccd7; }
   #open-theme:hover, #save-theme:hover { color: #eef3f8; }
-  #reset { margin-left: auto; color: #f08c8c; }
-  #reset:hover { color: #ffb4b4; }
+  #open-theme { margin-left: auto; }
   .station { margin: 0; color: #bfccd7; display: flex; gap: 8px; align-items: baseline; }
   .station:empty { display: none; }
   .station::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #6b7785; transform: translateY(-1px); }
@@ -378,12 +376,6 @@
 <div class="app">
 <header id="top" hidden>
   <div class="brand">
-    <svg class="brand-icon" aria-hidden="true" width="52" height="40" viewBox="0 0 52 40" fill="none" stroke="#b9c4cf" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
-      <path d="M4 15 L14 7 H48 L38 15 Z"/><path d="M38 15 L48 7 V27 L38 35"/>
-      <rect x="4" y="15" width="34" height="20" rx="2.5"/>
-      <rect x="8" y="19" width="14" height="11" rx="1"/>
-      <circle cx="30" cy="25" r="3.6"/><circle cx="30" cy="25" r="1.2"/>
-    </svg>
     <div><strong>Unofficial TC22 Firmware Tool <small class="version">v{{version}}</small></strong><span>Theme Designer &amp; Firmware Flasher</span></div>
   </div>
   <div class="firmware-bar" id="firmware-bar">
@@ -520,7 +512,6 @@
 <footer id="actions" class="actions" hidden>
   <p id="station" class="station" role="status"></p>
   <button id="station-help" type="button" class="quiet">I did, it's not working.</button>
-  <button id="reset" type="button" class="quiet" title="Forget your saved changes and start from the stock theme">Reset to defaults</button>
   <button id="open-theme" type="button" class="quiet" title="Load a .tc22theme file someone shared, or one you saved">Open theme…</button>
   <button id="save-theme" type="button" class="quiet" title="Save colors, background, pattern and pictures as one file to keep or share. Works with any firmware version.">Save theme file</button>
   <input id="theme-file" type="file" accept=".tc22theme" hidden>
@@ -2262,24 +2253,6 @@
     } catch {}
     return saved;
   }
-
-  // Two clicks, so a stray click can't throw away someone's work.
-  let resetTimer;
-  byId("reset").addEventListener("click", async () => {
-    const button = byId("reset");
-    if (!button.classList.contains("confirm")) {
-      button.classList.add("confirm");
-      button.textContent = "Click again to reset";
-      resetTimer = setTimeout(() => { button.classList.remove("confirm"); button.textContent = "Reset to defaults"; }, 4000);
-      return;
-    }
-    clearTimeout(resetTimer);
-    restored = false;  // stop pagehide from saving the current state back
-    try { localStorage.removeItem(STORE_KEY); } catch {}
-    try { await imageStore("readwrite", store => { store.delete("overlay"); return store.delete("image"); }); } catch {}
-    scrollTo(0, 0);
-    location.reload();
-  });
 
   // ---- Step 1: choose the firmware ----
   // The chosen file is kept in IndexedDB so a refresh, or restarting the editor,
