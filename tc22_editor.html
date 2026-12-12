@@ -251,8 +251,6 @@
   /* One editor for any placed picture: the background photo and the overlay picture. */
   .image-edit { display: grid; gap: 10px; margin-top: 12px; }
   .image-edit .presets { margin: 0; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .image-edit .presets [data-preset="custom"] { cursor: default; color: #6f7d8a; }
-  .image-edit .presets [data-preset="custom"][aria-selected="true"] { color: #eef3f8; }
   .image-edit .body { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 12px; align-items: start; }
   .image-edit .fields { display: grid; grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr); gap: 8px 4px; align-items: center; }
   .image-edit .fields .wide { grid-column: 1 / -1; }
@@ -522,7 +520,8 @@
   let center = [50, 50], angle = 180;
   const pattern = {on: false, kind: "grid", opacity: 25, size: 16};
   // Where a picture sits on the 320 x 240 screen: its size in screen pixels, its center in percent.
-  const placement = () => ({width: 320, height: 240, x: 50, y: 50, opacity: 100, repeat: false, lock: true});
+  const PRESETS = ["fit", "fill", "stretch", "custom"];
+  const placement = () => ({width: 320, height: 240, x: 50, y: 50, opacity: 100, repeat: false, lock: true, preset: "fit"});
   const photo = placement();
   const overlay = {on: false, image: null, imageName: "", ...placement(), width: 96, height: 96};
   const preview = byId("preview");
@@ -1460,7 +1459,8 @@
   // ---- Placed pictures: the background photo and the overlay picture share one editor ----
   const MAX_PLACED = 1280;
   function sizeTo(place, picture, preset) {
-    if (!picture) return;
+    place.preset = preset;
+    if (!picture || preset === "custom") return;  // Custom keeps the size and position as they are
     if (preset === "stretch") {
       Object.assign(place, {width: 320, height: 240, lock: false});
     } else {
@@ -1471,22 +1471,13 @@
     }
     Object.assign(place, {x: 50, y: 50, repeat: false});
   }
-  function presetOf(place, picture) {
-    if (!picture || place.x !== 50 || place.y !== 50 || place.repeat) return null;
-    return ["fit", "fill", "stretch"].find(preset => {
-      const probe = {...place};
-      sizeTo(probe, picture, preset);
-      return probe.width === place.width && probe.height === place.height;
-    }) || null;
-  }
-
   function imageEditor(root, {place, picture, upto, name}) {
     root.innerHTML = `
       <div class="seg presets" role="group" aria-label="Size the ${name} to the screen">
         <button type="button" data-preset="fit" title="Whole picture, centered">Fit</button>
         <button type="button" data-preset="fill" title="Cover the screen, cropping the edges">Fill</button>
         <button type="button" data-preset="stretch" title="Exactly 320 × 240, may distort">Stretch</button>
-        <button type="button" data-preset="custom" disabled title="Your own size and position; pick a preset to go back">Custom</button>
+        <button type="button" data-preset="custom" title="Your own size and position">Custom</button>
       </div>
       <div class="body">
         <button class="picker small" type="button"></button>
@@ -1505,6 +1496,7 @@
     const box = root.querySelector(".picker"), lock = root.querySelector(".lock"), repeat = root.querySelector(".toggle");
     const slot = key => root.querySelector(`[data-field="${key}"]`);
     const changed = () => update();
+    const moved = () => { place.preset = "custom"; update(); };  // a change of size or position
     // Locked, the picture keeps its own proportions.
     const ratio = () => picture()?.ratio || place.height / place.width;
     function resize(key, value) {
@@ -1515,29 +1507,29 @@
         place[other] = scaled;
       }
       place[key] = value;
-      changed();
+      moved();
     }
     const fields = [
       numField(slot("width"), {label: "W", min: 1, max: MAX_PLACED, slider: false, get: () => place.width, set: v => resize("width", v)}),
       numField(slot("height"), {label: "H", min: 1, max: MAX_PLACED, slider: false, get: () => place.height, set: v => resize("height", v)}),
-      numField(slot("x"), {label: "X", unit: "%", min: 0, max: 100, speed: 0.5, get: () => place.x, set: v => { place.x = v; changed(); }}),
-      numField(slot("y"), {label: "Y", unit: "%", min: 0, max: 100, speed: 0.5, get: () => place.y, set: v => { place.y = v; changed(); }}),
+      numField(slot("x"), {label: "X", unit: "%", min: 0, max: 100, speed: 0.5, get: () => place.x, set: v => { place.x = v; moved(); }}),
+      numField(slot("y"), {label: "Y", unit: "%", min: 0, max: 100, speed: 0.5, get: () => place.y, set: v => { place.y = v; moved(); }}),
       numField(slot("opacity"), {label: "Opacity", unit: "%", min: 0, max: 100, speed: 0.5, get: () => place.opacity, set: v => { place.opacity = v; changed(); }}),
     ];
-    root.querySelectorAll("[data-preset]:not([disabled])").forEach(button => button.addEventListener("click", () => {
+    root.querySelectorAll("[data-preset]").forEach(button => button.addEventListener("click", () => {
       sizeTo(place, picture(), button.dataset.preset);
       changed();
     }));
     lock.addEventListener("click", () => {
       place.lock = !place.lock;
-      if (place.lock) place.height = Math.min(MAX_PLACED, Math.max(1, Math.round(place.width * ratio())));
-      changed();
+      const height = Math.min(MAX_PLACED, Math.max(1, Math.round(place.width * ratio())));
+      if (place.lock && height !== place.height) { place.height = height; moved(); } else changed();
     });
-    repeat.addEventListener("click", () => { place.repeat = !place.repeat; changed(); });
+    repeat.addEventListener("click", () => { place.repeat = !place.repeat; moved(); });
 
     function draw() {
       if (root.hidden) return;
-      const current = picture(), preset = presetOf(place, current) || "custom";
+      const preset = place.preset;
       root.querySelectorAll("[data-preset]").forEach(button => {
         button.setAttribute("aria-pressed", String(button.dataset.preset === preset));
         button.setAttribute("aria-selected", String(button.dataset.preset === preset));
@@ -1561,7 +1553,7 @@
       let y = Math.round(Math.min(100, Math.max(0, (event.clientY - rect.top) / rect.height * 100)));
       if (!event.altKey) { x = snapTo(x, 50); y = snapTo(y, 50); }
       [place.x, place.y] = [x, y];
-      changed();
+      moved();
     }
     box.addEventListener("pointerdown", event => {
       event.preventDefault();
@@ -1584,9 +1576,9 @@
       const [dx, dy] = keys[event.key], step = event.shiftKey ? 10 : 1;
       if (dx) place.x = nudge(place.x, dx * step, 50);
       if (dy) place.y = nudge(place.y, dy * step, 50);
-      changed();
+      moved();
     });
-    box.addEventListener("dblclick", () => { place.x = place.y = 50; changed(); });
+    box.addEventListener("dblclick", () => { place.x = place.y = 50; moved(); });
     return {draw, box};
   }
 
@@ -1667,7 +1659,7 @@
       // A new picture starts a third of the screen wide, in the middle.
       const width = Math.min(overlayImage.width, 96);
       Object.assign(overlay, {width, height: Math.max(1, Math.round(width * overlayImage.ratio)),
-                              x: 50, y: 50, repeat: false, lock: true});
+                              x: 50, y: 50, repeat: false, lock: true, preset: "custom"});
       overlay.on = true;
       saveOverlayImage();
       showOverlay();
@@ -1734,13 +1726,13 @@
       colors: colors(),
       background: kind === "photo" ? "photo" : "color",
       fill: kind === "photo" ? undefined : kind,
-      photo: {...placed(photo), lock: photo.lock},
+      photo: {...placed(photo), lock: photo.lock, preset: photo.preset},
       solid: solid.value,
       stops: stops.map(({color, position}) => ({color, position})),
       angle,
       center,
       pattern: {on: pattern.on, kind: pattern.kind, opacity: pattern.opacity, size: pattern.size, color: patternColor.value},
-      overlay: {on: overlay.on, ...placed(overlay), lock: overlay.lock},
+      overlay: {on: overlay.on, ...placed(overlay), lock: overlay.lock, preset: overlay.preset},
       tab: currentState,
       selectedStop: stops.indexOf(selectedStop),
       pickerOpen: !byId("stop-pop").hidden && popStop === selectedStop,
@@ -1793,6 +1785,7 @@
     for (const key of ["x", "y", "opacity"]) if (inRange(saved[key], 0, 100)) place[key] = Math.round(saved[key]);
     place.repeat = saved.repeat === true;
     place.lock = saved.lock !== false;
+    place.preset = PRESETS.includes(saved.preset) ? saved.preset : "custom";
   }
   async function restoreState() {
     let saved = null;
