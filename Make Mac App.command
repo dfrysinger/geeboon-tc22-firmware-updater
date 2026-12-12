@@ -31,7 +31,8 @@ plutil -insert CFBundleIdentifier -string io.github.dfrysinger.tc22-firmware-too
 plutil -insert CFBundleName -string "Unofficial TC22 Firmware Tool" "$plist"
 plutil -insert CFBundleIconFile -string tc22-firmware-tool "$plist"
 plutil -insert CFBundlePackageType -string APPL "$plist"
-plutil -insert CFBundleShortVersionString -string 1.0 "$plist"
+version=$(sed -n 's/^VERSION = "\(.*\)".*/\1/p' tc22_editor.py)
+plutil -insert CFBundleShortVersionString -string "$version" "$plist"
 plutil -insert CFBundleVersion -string 1 "$plist"
 plutil -insert CFBundleInfoDictionaryVersion -string 6.0 "$plist"
 plutil -insert CFBundleSupportedPlatforms -json '["MacOSX"]' "$plist"

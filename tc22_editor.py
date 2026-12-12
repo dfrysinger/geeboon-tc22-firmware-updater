@@ -29,6 +29,7 @@ from tc22_theme import (
     parse_color, rgb565, rgb888,
 )
 
+VERSION = "1.0"  # shown in the editor header; the Mac app reads it too
 MAX_IMAGE = 8 * 1024 * 1024
 MAX_OVERLAY_IMAGE = 2 * 1024 * 1024  # the browser shrinks an overlay picture to at most 640 pixels wide
 MAX_REQUEST = (MAX_IMAGE + MAX_OVERLAY_IMAGE) * 4 // 3 + 4096
@@ -649,7 +650,7 @@ def serve(firmware, port, open_browser=True, wrapper_token=None):
     from PIL import Image
     from unicorn import UcError
 
-    template = Path(__file__).with_suffix(".html").read_bytes()
+    template = Path(__file__).with_suffix(".html").read_bytes().replace(b"{{version}}", VERSION.encode())
     favicon_path = Path(__file__).with_name("icons") / "tc22-firmware-tool.ico"
     favicon = favicon_path.read_bytes() if favicon_path.is_file() else None
     # The station pictures framing the preview: plain, and with its cable while one is plugged in.
